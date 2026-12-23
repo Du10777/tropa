@@ -27,10 +27,13 @@ concurrency:
 
 env:
   NDK_VERSION: '30.0.16248370'
-  # Tropa Go additions (tropa_*.go) live on this branch of our AndroidLibXrayLite fork and are
-  # overlaid onto the library commit pinned by the upstream submodule.
+  # Tropa Go additions (tropa_*.go), the copy of the VK TURN core (folder LIB_CORE_DIR, its own
+  # Go module) and the go.mod directives for it (LIB_DEPS_FILE) live on this branch of our
+  # AndroidLibXrayLite fork and are overlaid onto the library commit pinned by the upstream submodule.
   LIB_REPO: 'Du10777/AndroidLibXrayLite'
   LIB_BRANCH: 'tropa'
+  LIB_CORE_DIR: 'vkturn'
+  LIB_DEPS_FILE: 'tropa_deps.txt'
 
 jobs:
   build:
@@ -90,11 +93,25 @@ jobs:
         run: |
           cd AndroidLibXrayLite
           git fetch --no-tags "https://github.com/${LIB_REPO}.git" "${LIB_BRANCH}:refs/remotes/tropa/${LIB_BRANCH}"
-          for f in $(git ls-tree --name-only "refs/remotes/tropa/${LIB_BRANCH}" | grep -E '^tropa_.*\.go$' || true); do
-            git show "refs/remotes/tropa/${LIB_BRANCH}:$f" > "$f"
+          lib_ref="refs/remotes/tropa/${LIB_BRANCH}"
+          for f in $(git ls-tree --name-only "$lib_ref" | grep -E '^tropa_.*\.go$' || true); do
+            git show "$lib_ref:$f" > "$f"
             echo "Overlaid $f"
           done
-          overlay_hash=$(cat tropa_*.go 2>/dev/null | sha256sum | cut -c1-16)
+          if git cat-file -e "$lib_ref:${LIB_DEPS_FILE}" 2>/dev/null; then
+            git show "$lib_ref:${LIB_DEPS_FILE}" > "${LIB_DEPS_FILE}"
+            echo "Overlaid ${LIB_DEPS_FILE}"
+          fi
+          if git cat-file -e "$lib_ref:${LIB_CORE_DIR}" 2>/dev/null; then
+            rm -rf "${LIB_CORE_DIR}"
+            git archive "$lib_ref" "${LIB_CORE_DIR}" | tar -x
+            echo "Overlaid ${LIB_CORE_DIR}/ ($(find "${LIB_CORE_DIR}" -type f | wc -l) files)"
+          fi
+          # cache key: tropa_*.go, the directives file and every file of the core folder (with names)
+          overlay_hash=$( {
+            cat tropa_*.go "${LIB_DEPS_FILE}" 2>/dev/null
+            if [ -d "${LIB_CORE_DIR}" ]; then find "${LIB_CORE_DIR}" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; fi
+          } | sha256sum | cut -c1-16)
           echo "key=libv2ray-$(git rev-parse HEAD)-${overlay_hash}-${NDK_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Restore cached libv2ray
@@ -122,6 +139,13 @@ jobs:
           bash gen_assets.sh download
           cp -v data/*.dat assets/
           gomobile init
+          # go.mod directives of the Tropa branch (replace of the VK TURN core to its folder)
+          if [ -f "${LIB_DEPS_FILE}" ]; then
+            grep -Ev '^[[:space:]]*(#|$)' "${LIB_DEPS_FILE}" | while read -r d; do
+              echo "go mod edit $d"
+              go mod edit "$d"
+            done
+          fi
           go mod tidy
           gomobile bind -v -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' ./
           mkdir -p ../V2rayNG/app/libs
