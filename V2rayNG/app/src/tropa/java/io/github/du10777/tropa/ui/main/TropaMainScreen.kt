@@ -231,7 +231,7 @@ private fun ConnectionContent(state: MainUiState, actions: MainActions) {
     state.announce?.let { AnnounceBanner(it, actions.onDismissAnnounce) }
     if (state.clipOffer != null) ClipboardBanner(actions)
     val online = state.core == CoreState.Running &&
-        state.watch?.phase.let { it == WatchPhase.CONNECTED || it == WatchPhase.CHECKS_OFF || it == WatchPhase.PAUSED }
+        state.watch?.phase.let { it == WatchPhase.CONNECTED || it == WatchPhase.CHECKS_OFF || it == WatchPhase.PAUSED || it == WatchPhase.BYPASS }
     if (online) {
         OnlineStats(state.watch?.connectedAt?.takeIf { it > 0 } ?: state.connectedSince, state.watch)
         TrafficCard(state.watch)
