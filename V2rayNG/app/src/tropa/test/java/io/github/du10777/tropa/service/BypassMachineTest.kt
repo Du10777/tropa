@@ -234,7 +234,7 @@ class BypassMachineTest {
     }
 
     @Test
-    fun `return checks: 60 s first, then the server's interval, the screen-off one when off`() {
+    fun `return checks - 60 s first, then the server's interval, the screen-off one when off`() {
         enterUp()
         advance(60_000)
         step()
@@ -259,7 +259,7 @@ class BypassMachineTest {
     }
 
     @Test
-    fun `screen off without server values: 300 s, and the return works with the screen off`() {
+    fun `screen off without server values - 300 s, and the return works with the screen off`() {
         port.params = TurnParams(server = "89.19.220.75:56020")
         enterUp()
         port.usual = "node-1"
@@ -272,7 +272,7 @@ class BypassMachineTest {
     }
 
     @Test
-    fun `flapping: dead again soon after the return - straight back, then 3 checks every 15 min`() {
+    fun `flapping - dead again soon after the return - straight back, then 3 checks every 15 min`() {
         enterUp()
         port.usual = "node-1"
         advance(60_000); step()
