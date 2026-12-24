@@ -35,7 +35,7 @@ class DiagnosisTest {
     fun `verdicts follow what answered, servers first`() {
         assertEquals(Verdict.SERVERS_REACHABLE, Diagnosis.verdict(mapOf(server to up, ya to down, google to down), null))
         assertEquals(Verdict.SERVERS_BLOCKED, Diagnosis.verdict(mapOf(server to limited, ya to up, google to up), null))
-        assertEquals(Verdict.WHITELIST, Diagnosis.verdict(mapOf(server to down, ya to up, google to limited), null))
+        assertEquals(Verdict.WHITELIST_WEAK, Diagnosis.verdict(mapOf(server to down, ya to up, google to limited), null))
         assertEquals(Verdict.NO_NETWORK, Diagnosis.verdict(mapOf(server to down, ya to down, google to down), gateway = false))
         assertEquals(Verdict.NO_INTERNET, Diagnosis.verdict(mapOf(server to down, ya to down, google to down), gateway = true))
         // A mobile link has no gateway to ask: the network is there, the internet is not.
@@ -46,7 +46,7 @@ class DiagnosisTest {
 
     @Test
     fun `the summary counts each group`() {
-        val result = Diagnosis.Result(Verdict.WHITELIST, mapOf(server to limited, ya to up, google to down), gateway = null)
+        val result = Diagnosis.Result(Verdict.WHITELIST_WEAK, mapOf(server to limited, ya to up, google to down), gateway = null)
         assertEquals("servers 0/1 (limited 1), white list 1/1, foreign 0/1", result.summary())
     }
 
@@ -69,8 +69,12 @@ class DiagnosisTest {
         assertEquals("Kazan", servers[0].label)
         assertTrue(servers[0].anyCertificate)
         assertNull(servers[1].url) // no TLS of its own: ping and port only
-        assertEquals(listOf("ya.ru", "vk.com"), resources.filter { it.group == Group.WHITELIST }.map { it.host })
-        assertEquals(Diagnosis.FOREIGN_URLS.size, resources.count { it.group == Group.FOREIGN })
+        // The direct sites that are markers already are not probed twice.
+        assertEquals(Diagnosis.MARKER_URLS.size, resources.count { it.group == Group.WHITELIST })
+        assertEquals(0, resources.count { it.group == Group.DIRECT })
+        assertEquals(8, resources.count { it.group == Group.FOREIGN })
+        assertEquals(listOf("u.myteam.vmailru.net", "calls.okcdn.ru"), resources.filter { it.group == Group.VK }.map { it.host })
+        assertTrue(resources.filter { it.group == Group.VK }.all { it.url == null && it.port == 443 })
     }
 
     @Test

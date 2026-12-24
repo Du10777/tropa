@@ -484,6 +484,18 @@ object TropaWatchdog {
         private var diagnosedAt = 0L
         private var diagnosedNetwork: String? = null
 
+        /** The second opinion on a white list (two diagnoses on the same network, see [Diagnosis.Confirmation]). */
+        val confirmation = Diagnosis.Confirmation()
+
+        /** What the server adds to the diagnosis lists (Tropa-Turn; set by the bypass stage, empty until then). */
+        @Volatile
+        var diagnosisExtras = Diagnosis.Extras()
+
+        /** On a weak mobile network (checks paused): received bytes at the last mark, when they last moved, the last diagnosis. */
+        private var pauseRxMark = -1L
+        private var pauseRxMovedAt = 0L
+        private var pauseDiagnosedAt = 0L
+
         /** Last outcome and last written check of each server, to keep steady periods short in the log. */
         private val lastOutcome = ConcurrentHashMap<String, Boolean>()
         private val lastWrittenAt = ConcurrentHashMap<String, Long>()
@@ -518,6 +530,7 @@ object TropaWatchdog {
                         }
                     }
                     if (subscriptionChanged.getAndSet(false)) applyUnchecked()
+                    if (pauseReason == PAUSE_WEAK && CheckSettings.enabled) diagnoseInPause() else pauseRxMark = -1L
                     publish(if (pauseReason != null) WatchPhase.PAUSED else WatchPhase.CHECKS_OFF)
                     waitForWake(if (pauseReason != null) PAUSE_RECHECK_MS else CHECKS_OFF_RECHECK_MS)
                     continue
@@ -1453,20 +1466,25 @@ object TropaWatchdog {
             val key = network?.toString() ?: "none"
             val now = System.currentTimeMillis()
             diagnosis?.let { held ->
-                val ttl = if (Diagnosis.offline(held.verdict)) NO_INTERNET_RECHECK_MS - 5_000 else Diagnosis.TTL_MS
+                val ttl = Diagnosis.holdMs(held.verdict, confirmation.state, NO_INTERNET_RECHECK_MS - 5_000)
                 if (key == diagnosedNetwork && now - diagnosedAt < ttl) return held
             }
             val probe = network?.let { NetworkProbe(it, ServerAddresses::lastIp) }
+            val cell = cellular()
             val result = if (cm == null || probe == null) {
                 Diagnosis.Result(Diagnosis.Verdict.NO_NETWORK, emptyMap(), null)
             } else {
-                val probes = probe.probeAll(Diagnosis.resources(plan.nodes, cfg.directUrls), Diagnosis.parallel(cellular()))
+                val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
+                val captive = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
+                val resources = Diagnosis.resources(plan.nodes, cfg.directUrls, diagnosisExtras)
+                val probes = probe.probeAll(resources, Diagnosis.parallel(cell))
                 val gateway = if (probes.values.none { it.reach == Diagnosis.Reach.AVAILABLE }) probe.gatewayAnswers(cm) else null
-                Diagnosis.Result(Diagnosis.verdict(probes, gateway), probes, gateway)
+                Diagnosis.Result(Diagnosis.verdict(probes, gateway, captive), probes, gateway, captive)
             }
             diagnosis = result
             diagnosedAt = System.currentTimeMillis()
             diagnosedNetwork = key
+            confirmation.update(result.verdict, confirmKey(cm, network, cell, key), diagnosedAt)
             recordDiagnosis(result, startedAt = now)
             if (result.verdict == Diagnosis.Verdict.SERVERS_BLOCKED && probe != null) scope.launch { reportBlockedServers(result, probe) }
             return result
@@ -1608,7 +1626,41 @@ object TropaWatchdog {
                 }
             }
             val verdict = result.verdict.name.lowercase(Locale.ROOT)
-            record(ProbeEvent(System.currentTimeMillis(), "diagnosis", "", null, verdict, ok = false, detail = result.summary()))
+            val detail = listOfNotNull(
+                result.summary(),
+                confirmation.describe(),
+                "VK silent: no bypass".takeIf { result.verdict == Diagnosis.Verdict.WHITELIST && result.vkReachable == false },
+            ).joinToString("; ")
+            record(ProbeEvent(System.currentTimeMillis(), "diagnosis", "", null, verdict, ok = false, detail = detail))
+        }
+
+        /** The network a white list is confirmed on: the Wi-Fi key (as [MeteredWifi]), the operator on mobile data. */
+        private fun confirmKey(cm: ConnectivityManager?, network: Network?, cell: Cellular.State, fallback: String): String =
+            if (cell.cellular) {
+                "cell:" + (cell.operator ?: fallback)
+            } else {
+                cm?.let { runCatching { MeteredWifi.of(it, network)?.key }.getOrNull() }?.let { "wifi:$it" } ?: fallback
+            }
+
+        /**
+         * On a weak mobile network the checks pause, yet a white list is common there: when nothing
+         * came through the tunnel for [Diagnosis.PAUSE_QUIET_MS], one diagnosis, not more often than
+         * [Diagnosis.PAUSE_INTERVAL_MS] (see [Diagnosis.pauseDiagnosisDue]). Called once per pause round.
+         */
+        private suspend fun diagnoseInPause() {
+            val now = System.currentTimeMillis()
+            val rx = TrafficStats.getUidRxBytes(Process.myUid()).coerceAtLeast(0)
+            if (pauseRxMark < 0 || rx < pauseRxMark || rx - pauseRxMark >= Diagnosis.PAUSE_QUIET_BYTES) {
+                pauseRxMark = rx
+                pauseRxMovedAt = now
+                return
+            }
+            val since = pauseDiagnosedAt.takeIf { it > 0 }?.let { now - it }
+            if (!Diagnosis.pauseDiagnosisDue(now - pauseRxMovedAt, since, confirmation.state)) return
+            pauseDiagnosedAt = now
+            diagnose()
+            // The probes' own bytes are not traffic of the tunnel.
+            pauseRxMark = TrafficStats.getUidRxBytes(Process.myUid()).coerceAtLeast(0)
         }
 
         private fun reconnect(attempt: Int, rotate: Boolean) {
@@ -1635,6 +1687,7 @@ object TropaWatchdog {
             if (connectedAt == 0L) connectedAt = System.currentTimeMillis()
             subscriptionRetried = false
             diagnosis = null
+            confirmation.reset()
             scope.launch {
                 refreshDueSubscriptions()
                 checkAppUpdate()
