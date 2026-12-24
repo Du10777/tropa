@@ -448,4 +448,20 @@
     <string name="tropa_checks_saved_clamped">Сохранено. Значения вне допустимых границ приведены к ним</string>
     <string name="tropa_energy_slider_percent">Заряд</string>
     <string name="tropa_energy_slider_hours">Время</string>
+    <!-- Обход белых списков через звонки VK (design §6) -->
+    <string name="tropa_bypass_title">Обход белых списков</string>
+    <string name="tropa_bypass_hint">Если обычные серверы закрыты белыми списками, связь идёт через звонки VK. Скорость ниже.</string>
+    <string name="tropa_bypass_unsupported">Сервер этого подключения не поддерживает обход</string>
+    <string name="tropa_status_bypass">Обход белых списков</string>
+    <string name="tropa_status_bypass_hint">связь через звонки VK, скорость ограничена</string>
+    <string name="tropa_status_bypass_starting_hint">белые списки — подключаюсь через звонки VK</string>
+    <string name="tropa_status_bypass_failed_hint">%1$s · следующая попытка через %2$d с</string>
+    <string name="tropa_bypass_entry">звонки VK → %1$s</string>
+    <string name="tropa_bypass_error_network">VK недоступен</string>
+    <string name="tropa_bypass_error_server">сервер обхода не отвечает</string>
+    <string name="tropa_bypass_error_quota">VK ограничил звонки, жду</string>
+    <string name="tropa_bypass_error_link">не удалось создать звонок VK</string>
+    <string name="tropa_bypass_error_port">локальный порт занят, перезапускаю</string>
+    <string name="tropa_bypass_error_other">обход не поднялся</string>
+    <string name="tropa_notify_bypass_line">Через звонки VK — белые списки, скорость ограничена</string>
 </resources>

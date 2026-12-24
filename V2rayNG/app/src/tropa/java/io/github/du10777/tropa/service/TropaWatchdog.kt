@@ -423,8 +423,10 @@ object TropaWatchdog {
         private var checkedAt = 0L
         private var lastOthersAt = 0L
         private var lastThroughputAt = 0L
-        private var everConnected = false
-        private var lostNotified = false
+        /** "Connection lost / restored"; the bypass going up and down does not flap them (design §6). */
+        private val notices = LinkNotices(System::currentTimeMillis, { lost ->
+            if (lost) TropaNotifier.notifyLost(context) else TropaNotifier.notifyRestored(context)
+        })
         private var phase = WatchPhase.CHECKING
         private var connectedAt = 0L
         private var reportSaved = false
@@ -587,11 +589,9 @@ object TropaWatchdog {
             }
             if (phase == WatchPhase.BYPASS && this.phase != WatchPhase.BYPASS) {
                 if (connectedAt == 0L) connectedAt = System.currentTimeMillis()
-                if (lostNotified) TropaNotifier.notifyRestored(context)
-                lostNotified = false
-                everConnected = true
             }
-            if (phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA) notifyLost()
+            if (phase == WatchPhase.BYPASS) notices.up()
+            if (phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA) notices.down(smooth = true)
             publish(phase)
         }
 
@@ -1831,20 +1831,13 @@ object TropaWatchdog {
                     "", ok = true, latencyMs = activeTag?.let { selector.stats(it)?.median() } ?: 0,
                 ),
             )
-            if (lostNotified) TropaNotifier.notifyRestored(context)
-            lostNotified = false
-            everConnected = true
+            notices.up()
             checkedAt = System.currentTimeMillis()
             lastLatency = activeTag?.let { selector.stats(it)?.median() }
             publish(WatchPhase.CONNECTED)
         }
 
-        private fun notifyLost() {
-            if (everConnected && !lostNotified) {
-                TropaNotifier.notifyLost(context)
-                lostNotified = true
-            }
-        }
+        private fun notifyLost() = notices.down()
 
         private fun publish(phase: WatchPhase, attempt: Int = 0, nextRetryAt: Long = 0L) {
             if (phase != this.phase && (phase == WatchPhase.NO_SERVER || phase == WatchPhase.NO_INTERNET)) {
@@ -1855,8 +1848,21 @@ object TropaWatchdog {
             }
             loggedPause = pauseReason.takeIf { phase == WatchPhase.PAUSED }
             this.phase = phase
+            // The line in the VPN's own notification while data goes through VK calls (owner, question 4).
+            com.v2ray.ang.handler.NotificationManager.setStatusLine(
+                if (phase == WatchPhase.BYPASS) context.getString(com.v2ray.ang.R.string.tropa_notify_bypass_line) else null,
+            )
             WatchStateStore.publish(context, currentState(phase, attempt, nextRetryAt))
         }
+
+        /** The bypass server by the name of the usual server on the same host (else the host itself). */
+        private fun bypassEntryName(): String? {
+            val host = TurnBypass.params()?.server?.let(::addressHost) ?: return null
+            return plan.nodes.firstOrNull { node -> node.address?.let(::addressHost) == host && node.name.isNotEmpty() }?.name ?: host
+        }
+
+        private fun addressHost(address: String): String =
+            address.trim().removePrefix("[").let { if (it.contains("]")) it.substringBefore("]") else it.substringBeforeLast(":", it) }
 
         private fun currentState(phase: WatchPhase, attempt: Int, nextRetryAt: Long): WatchState {
             val vpn = CoreServiceManager.serviceControl?.get()?.getService() as? VpnService
@@ -1877,8 +1883,9 @@ object TropaWatchdog {
             }
             return WatchState(
                     phase = phase,
-                    activeName = plan.nodes.firstOrNull { it.tag == activeTag }?.name?.takeIf { it.isNotEmpty() },
-                    activeExit = activeTag?.let { selector.stats(it)?.exit },
+                    activeName = if (phase == WatchPhase.BYPASS) bypassEntryName() else plan.nodes.firstOrNull { it.tag == activeTag }?.name?.takeIf { it.isNotEmpty() },
+                    // The bypass leaves through the exit its self-test through the tunnel saw (Tropa-Exit).
+                    activeExit = if (phase == WatchPhase.BYPASS) selector.stats(TurnConfig.TAG)?.exit else activeTag?.let { selector.stats(it)?.exit },
                     latencyMs = lastLatency,
                     checkedAt = checkedAt,
                     attempt = attempt,

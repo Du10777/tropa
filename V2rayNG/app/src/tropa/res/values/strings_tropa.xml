@@ -437,4 +437,20 @@
     <string name="tropa_checks_saved_clamped">Saved. Values outside their limits were moved to them</string>
     <string name="tropa_energy_slider_percent">Battery</string>
     <string name="tropa_energy_slider_hours">Time</string>
+    <!-- White-list bypass through VK calls (design §6) -->
+    <string name="tropa_bypass_title">White-list bypass</string>
+    <string name="tropa_bypass_hint">If the usual servers are closed by white lists, the connection goes through VK calls. Slower.</string>
+    <string name="tropa_bypass_unsupported">The server of this connection does not support it</string>
+    <string name="tropa_status_bypass">White-list bypass</string>
+    <string name="tropa_status_bypass_hint">connection through VK calls, speed is limited</string>
+    <string name="tropa_status_bypass_starting_hint">white lists — connecting through VK calls</string>
+    <string name="tropa_status_bypass_failed_hint">%1$s · next attempt in %2$d s</string>
+    <string name="tropa_bypass_entry">VK calls → %1$s</string>
+    <string name="tropa_bypass_error_network">VK is unreachable</string>
+    <string name="tropa_bypass_error_server">the bypass server does not answer</string>
+    <string name="tropa_bypass_error_quota">VK limits the calls, waiting</string>
+    <string name="tropa_bypass_error_link">could not create a VK call</string>
+    <string name="tropa_bypass_error_port">local port is busy, restarting</string>
+    <string name="tropa_bypass_error_other">the bypass did not come up</string>
+    <string name="tropa_notify_bypass_line">Through VK calls — white lists, speed is limited</string>
 </resources>
