@@ -182,7 +182,8 @@ data class CheckParams(
             ).takeIf { !it.isEmpty }
         }
 
-        private fun jsonObject(raw: String?): JsonObject? {
+        /** A header value as a JSON object: plain or `base64:<JSON>`; also read by [TurnParams]. */
+        internal fun jsonObject(raw: String?): JsonObject? {
             var text = raw?.trim().orEmpty()
             if (text.startsWith("base64:", ignoreCase = true)) {
                 text = Base64Codec.decode(text.substring(7).trim())?.toString(Charsets.UTF_8)?.trim().orEmpty()

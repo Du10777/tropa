@@ -38,8 +38,20 @@ object SubscriptionFetcher {
             .build()
     }
 
+    /** Through the core's internal proxy (a SOCKS inbound that also takes HTTP proxy requests), null while the VPN is off. */
+    private fun tunnelClient(): OkHttpClient? {
+        val proxy = LocalProxy.internal() ?: return null
+        return client.newBuilder()
+            .proxy(java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", proxy.port)))
+            .proxyAuthenticator { _, response ->
+                if (response.request.header("Proxy-Authorization") != null) null
+                else response.request.newBuilder().header("Proxy-Authorization", okhttp3.Credentials.basic(proxy.user, proxy.pass)).build()
+            }
+            .build()
+    }
+
     @Throws(IOException::class)
-    fun fetch(url: String): FetchResult {
+    fun fetch(url: String, viaTunnel: Boolean = false): FetchResult {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", userAgent)
@@ -48,7 +60,7 @@ object SubscriptionFetcher {
             .header("X-Ver-OS", DeviceInfo.osVersion)
             .header("X-Device-Model", DeviceInfo.model)
             .build()
-        client.newCall(request).execute().use { response ->
+        (if (viaTunnel) tunnelClient() ?: client else client).newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val headers = response.headers.names().associate { name ->
                 name.lowercase(Locale.ROOT) to response.headers[name].orEmpty()

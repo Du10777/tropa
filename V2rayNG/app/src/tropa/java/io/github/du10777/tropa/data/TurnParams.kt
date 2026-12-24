@@ -1,0 +1,186 @@
+package io.github.du10777.tropa.data
+
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import java.net.InetAddress
+import kotlin.math.roundToInt
+
+/**
+ * The bypass of white lists through VK call TURN (`Tropa-Turn` subscription header), as the server
+ * of a connection announces it. Nothing here is secret: the WireGuard keys come with the JSON
+ * subscription, the header only says where the VK TURN server listens and how to talk to it.
+ *
+ * ```
+ * Tropa-Turn: base64:<{"v":1,"mode":"srtp","server":"89.19.220.75:56020","wg":"127.0.0.1:9000","conns":16,"wl":"20261224-d0e5e4"}>
+ * ```
+ */
+data class TurnParams(
+    /** UDP `IP:port` of the server's vk-turn-proxy (an IP, so it does not depend on DNS under a white list). */
+    val server: String,
+    /** `srtp` or `dtls`. */
+    val mode: String = DEFAULT_MODE,
+    /** Endpoint of the WireGuard outbound in the JSON subscription that the bypass takes (repointed to the wrapper); null = any WireGuard outbound. */
+    val wg: String? = null,
+    /** Parallel TURN connections, [CONNS]. */
+    val conns: Int = DEFAULT_CONNS,
+    /** UDP to the VK relays instead of TCP. */
+    val udp: Boolean = false,
+    /** Version of the white list the server hands out (`YYYYMMDD-xxxxxx`); null = the server has none, the built-in list applies. */
+    val wl: String? = null,
+    /** Additions to the diagnosis (the watchdog of stage 5 uses them), public http(s) only, up to 5 each. */
+    val whitelistUrls: List<String>? = null,
+    val foreignUrls: List<String>? = null,
+    val controlUrls: List<String>? = null,
+    /** How often the bypass checks whether the usual servers are back, screen on / off, [INTERVALS]. */
+    val returnIntervalSec: Int? = null,
+    val screenOffReturnSec: Int? = null,
+) {
+    fun toJson(): String = gson.toJson(this)
+
+    /** One line for the connection log: no addresses of the diagnosis, no keys (there are none here). */
+    fun describe(): String = buildString {
+        append("mode ").append(mode).append(", conns ").append(conns)
+        if (udp) append(", udp")
+        append(", white list ").append(wl ?: "built-in only")
+        val extra = listOfNotNull(
+            whitelistUrls?.let { "${it.size} white-list" }, foreignUrls?.let { "${it.size} foreign" }, controlUrls?.let { "${it.size} control" },
+        )
+        if (extra.isNotEmpty()) append(", diagnosis adds ").append(extra.joinToString(" + "))
+        returnIntervalSec?.let { append(", return every ").append(it).append(" s") }
+        screenOffReturnSec?.let { append(", screen off ").append(it).append(" s") }
+    }
+
+    companion object {
+        const val VERSION = 1
+        const val DEFAULT_MODE = "srtp"
+        const val DEFAULT_CONNS = 16
+        val MODES = setOf("srtp", "dtls")
+        val CONNS = 4..30
+        val INTERVALS = 60..3600
+        const val MAX_URLS = 5
+        private val WL_VERSION = Regex("""\d{8}-[0-9a-f]{6}""")
+        private val gson = Gson()
+
+        /**
+         * Reads the `Tropa-Turn` header: a JSON object, plain or `base64:<JSON>` (the way of
+         * `Tropa-Checks`). Another `v` than 1 or no usable `server` makes the whole header unusable;
+         * unknown keys are ignored, numbers moved into their ranges, a bad `mode`, `wg` or `wl` and
+         * non-public addresses dropped.
+         */
+        fun parse(raw: String?): TurnParams? {
+            val json = CheckParams.jsonObject(raw) ?: return null
+            val version = json.get("v")?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.toDoubleOrNull()
+            if (version != null && version != VERSION.toDouble()) return null
+            val server = json.string("server")?.takeIf(::isServer) ?: return null
+            return TurnParams(
+                server = server,
+                mode = json.string("mode")?.lowercase()?.takeIf { it in MODES } ?: DEFAULT_MODE,
+                wg = json.string("wg")?.takeIf { hostPort(it) != null },
+                conns = json.number("conns", CONNS) ?: DEFAULT_CONNS,
+                udp = json.get("udp")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true,
+                wl = json.string("wl")?.lowercase()?.takeIf { WL_VERSION.matches(it) },
+                whitelistUrls = json.urls("whitelistUrls"),
+                foreignUrls = json.urls("foreignUrls"),
+                controlUrls = json.urls("controlUrls"),
+                returnIntervalSec = json.number("returnIntervalSec", INTERVALS),
+                screenOffReturnSec = json.number("screenOffReturnSec", INTERVALS),
+            )
+        }
+
+        /** What [toJson] stored, null when it is not there or no longer reads. */
+        fun fromJson(stored: String?): TurnParams? {
+            if (stored.isNullOrBlank()) return null
+            // Gson skips the constructor, so a damaged value may hold nulls in non-null fields.
+            return runCatching {
+                gson.fromJson(stored, TurnParams::class.java)?.takeIf { isServer(it.server) && it.mode in MODES && it.conns in CONNS }
+            }.getOrNull()
+        }
+
+        /**
+         * What to store after a subscription download. [fetched] false (the server did not answer,
+         * which under a white list is the normal case) keeps [stored] as it is; a good answer
+         * without the header erases it. The result is the new stored JSON and whether it changed.
+         */
+        fun next(fetched: Boolean, header: String?, stored: String?): Pair<String?, Boolean> {
+            if (!fetched) return stored to false
+            val value = parse(header)?.toJson()
+            return value to (value != stored?.takeIf { it.isNotEmpty() })
+        }
+
+        /** `host:port` or `[v6]:port` with a port 1..65535; null otherwise. */
+        internal fun hostPort(text: String): Pair<String, Int>? {
+            val value = text.trim()
+            val (host, port) = if (value.startsWith("[")) {
+                val end = value.indexOf("]:").takeIf { it > 0 } ?: return null
+                value.substring(1, end) to value.substring(end + 2)
+            } else {
+                if (value.count { it == ':' } != 1) return null
+                value.substringBefore(':') to value.substringAfter(':')
+            }
+            val number = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            if (host.isEmpty() || host.any { it.isWhitespace() || it == '/' }) return null
+            return host to number
+        }
+
+        /** The server must be an IP literal with a port (no DNS lookup is done here). */
+        private fun isServer(text: String): Boolean {
+            val (host, _) = hostPort(text) ?: return false
+            val literal = if (':' in host) true else Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(host)
+            if (!literal) return false
+            val address = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return false
+            return !address.isAnyLocalAddress && !address.isMulticastAddress
+        }
+
+        private fun JsonObject.string(key: String): String? =
+            get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.trim()?.takeIf { it.isNotEmpty() }
+
+        private fun JsonObject.number(key: String, range: IntRange): Int? {
+            val element = get(key)?.takeIf { it.isJsonPrimitive && !it.asJsonPrimitive.isBoolean } ?: return null
+            val value = element.asString.trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+            return value.coerceIn(range.first.toDouble(), range.last.toDouble()).roundToInt()
+        }
+
+        private fun JsonObject.urls(key: String): List<String>? {
+            val array = get(key)?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+            return array.mapNotNull { element -> element.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.trim() }
+                .filter(CheckParams::isPublicUrl)
+                .distinct()
+                .take(MAX_URLS)
+                .takeIf { it.isNotEmpty() }
+        }
+    }
+}
+
+/** Start parameters of the `tropa_turn` wrapper (`Libv2ray.tropaTurnStart`); `reorder_ms` is left to its default. */
+object TurnStart {
+    fun json(params: TurnParams, port: Int, cacheDir: String): String = JsonObject().apply {
+        addProperty("server", params.server)
+        addProperty("mode", params.mode)
+        addProperty("conns", params.conns)
+        addProperty("listen", "127.0.0.1:$port")
+        addProperty("cache_dir", cacheDir)
+        if (params.udp) addProperty("udp", true)
+    }.toString()
+
+    /** The wrapper's status (`Libv2ray.tropaTurnStatus`), just what the controller needs. */
+    data class Status(val state: String, val errorKind: String?, val activeConns: Int, val captchaPending: Boolean) {
+        val running: Boolean get() = state in RUNNING
+
+        companion object {
+            private val RUNNING = setOf("starting", "link", "bootstrap", "up")
+
+            fun parse(json: String?): Status {
+                val root = runCatching { JsonParser.parseString(json.orEmpty()).asJsonObject }.getOrNull()
+                    ?: return Status("stopped", null, 0, false)
+                fun str(key: String) = root.get(key)?.takeIf { it.isJsonPrimitive }?.asString
+                return Status(
+                    state = str("state") ?: "stopped",
+                    errorKind = str("last_error_kind")?.takeIf { it.isNotEmpty() },
+                    activeConns = str("active_conns")?.toIntOrNull() ?: 0,
+                    captchaPending = root.get("captcha_pending")?.takeIf { it.isJsonPrimitive }?.asBoolean == true,
+                )
+            }
+        }
+    }
+}

@@ -24,6 +24,8 @@ android {
         // Tropa code and its own (tropa_-prefixed) resources live next to upstream's main set.
         main.java.srcDirs += 'src/tropa/java'
         main.res.srcDirs += 'src/tropa/res'
+        // The built-in white list of the VK TURN bypass (wl.dat, wl-domains.txt, version.txt).
+        main.assets.srcDirs += 'src/tropa/assets'
         test.java.srcDirs += 'src/tropa/test/java'
 
         // Build type source sets outrank main and the flavors, so these resources replace the

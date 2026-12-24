@@ -68,6 +68,8 @@ object LocalProxy {
         // The runtime port lives in this process only; the UI reads it from here (updates through the tunnel).
         MmkvManager.encodeSettings(INTERNAL_PORT, SettingsManager.getSocksPort())
         prepareVpnDns()
+        // A new VPN session starts on the usual config; the watchdog enters the bypass again if needed.
+        io.github.du10777.tropa.service.TurnBypass.reset()
     }
 
     /**
@@ -115,7 +117,8 @@ object LocalProxy {
      * The config the core starts with: local inbounds replaced as described above, the traffic
      * counters per server on (see [TrafficWatch]), server names connecting to their last proven IP
      * (see [ServerAddresses]), DNS through the tunnel when the server has it (see [TunnelDns]), and in
-     * roaming without the user's consent everything blocked (see [Roaming]).
+     * roaming without the user's consent everything blocked (see [Roaming]); in the white-list
+     * bypass the bypass routing and the VK TURN outbound (see [TurnConfig]).
      */
     fun patchConfig(config: String): String {
         val user = SettingsManager.getSocksUsername() ?: return config
@@ -123,6 +126,8 @@ object LocalProxy {
         var patched = ServerAddresses.pinConfig(
             patch(config, Internal(SettingsManager.getSocksPort(), user, pass), userProxy.takeIf { it.enabled }),
         )
+        // The white-list bypass replaces the routing before the DNS rules go on top (see TurnConfig).
+        patched = io.github.du10777.tropa.service.TurnBypass.patchConfig(patched)
         val server = Connections.activeId()?.let(TropaPrefs::serverDns)
         val router = vpnRouter().takeIf { MmkvManager.decodeSettingsString(AppConfig.PREF_VPN_DNS) == it }
         patched = TunnelDns.patchConfig(patched, server, server != null && russianGeosite(), router)
