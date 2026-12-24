@@ -118,4 +118,28 @@ class TurnParamsTest {
         assertFalse(TurnStart.Status.parse(null).running)
         assertFalse(TurnStart.Status.parse("""{"state":"error"}""").running)
     }
+
+    @Test
+    fun `the wrapper status carries the captcha of both kinds`() {
+        val redirect = TurnStart.Status.parse("""{"state":"bootstrap","captcha_pending":true,"captcha":{"kind":"redirect","url":"https://id.vk.ru/not_robot_captcha?x=1","step":"okcdn"}}""")
+        assertTrue(redirect.captchaPending)
+        assertEquals("redirect", redirect.captcha?.kind)
+        assertEquals("https://id.vk.ru/not_robot_captcha?x=1", redirect.captcha?.target)
+        assertEquals("okcdn", redirect.captcha?.step)
+        val image = TurnStart.Status.parse("""{"state":"bootstrap","captcha_pending":true,"captcha":{"kind":"image","image":"http://127.0.0.1:1/captcha.png"}}""")
+        assertEquals("http://127.0.0.1:1/captcha.png", image.captcha?.target)
+        assertNull(TurnStart.Status.parse("""{"state":"up","captcha":{"kind":"other","url":"x"}}""").captcha)
+        assertNull(TurnStart.Status.parse("""{"state":"up","captcha":{"kind":"image","url":"only-url"}}""").captcha)
+        assertNull(TurnStart.Status.parse("""{"state":"up","captcha":"text"}""").captcha)
+        assertNull(TurnStart.Status.parse("""{"state":"up"}""").captcha)
+    }
+
+    @Test
+    fun `the stand-in captcha goes into the start parameters only with a known kind`() {
+        val params = TurnParams.parse(kazan)!!
+        assertTrue(TurnStart.json(params, 51820, "/c", "image").contains("\"test_captcha\":\"image\""))
+        assertTrue(TurnStart.json(params, 51820, "/c", "redirect").contains("\"test_captcha\":\"redirect\""))
+        assertFalse(TurnStart.json(params, 51820, "/c", "bogus").contains("test_captcha"))
+        assertFalse(TurnStart.json(params, 51820, "/c").contains("test_captcha"))
+    }
 }

@@ -1,0 +1,66 @@
+package io.github.du10777.tropa.service
+
+import android.content.Context
+import android.content.Intent
+
+/**
+ * The captcha screen (UI process) talks to the watchdog (`:daemon` process) with the same
+ * package-local broadcast to [TropaServiceEventsReceiver] the other UI-to-watchdog calls use.
+ * The receiver is not exported: only this app (and root) can send it. The answer travels in the
+ * intent only, never into the log.
+ */
+object CaptchaIpc {
+    const val ACTION = "io.github.du10777.tropa.action.CAPTCHA"
+    const val EXTRA_EVENT = "event"
+    const val EXTRA_ANSWER = "answer"
+    const val EXTRA_KIND = "kind"
+    const val SHOWN = "shown"
+    const val SOLVED = "solved"
+    const val REFUSED = "refused"
+
+    /** The watchdog's side: what the screen asks of the bypass machine. */
+    interface Target {
+        fun captchaShown(kind: String?)
+        fun solveCaptcha(answer: String)
+        fun refuseCaptcha()
+    }
+
+    fun intent(context: Context, event: String, answer: String? = null, kind: String? = null): Intent =
+        Intent(ACTION).setPackage(context.packageName).apply {
+            putExtra(EXTRA_EVENT, event)
+            answer?.let { putExtra(EXTRA_ANSWER, it) }
+            kind?.let { putExtra(EXTRA_KIND, it) }
+        }
+
+    fun shown(context: Context, kind: String?) = context.sendBroadcast(intent(context, SHOWN, kind = kind))
+
+    fun solve(context: Context, answer: String) = context.sendBroadcast(intent(context, SOLVED, answer = answer))
+
+    fun refuse(context: Context) = context.sendBroadcast(intent(context, REFUSED))
+
+    /** The receiver's side; an empty answer is not sent on. */
+    fun handle(intent: Intent, target: Target) {
+        if (intent.action != ACTION) return
+        when (intent.getStringExtra(EXTRA_EVENT)) {
+            SHOWN -> target.captchaShown(intent.getStringExtra(EXTRA_KIND))
+            SOLVED -> intent.getStringExtra(EXTRA_ANSWER)?.trim()?.takeIf { it.isNotEmpty() }?.let(target::solveCaptcha)
+            REFUSED -> target.refuseCaptcha()
+        }
+    }
+}
+
+/**
+ * How the person learns that VK asks for a captcha (design §8, item 1 — the owner's open question,
+ * pictures `q7-*`): a) one notification, b) a "Подтвердить" button in the blue card of the main
+ * screen, c) both. Until the owner answers — c) (the recommendation).
+ */
+object CaptchaNotice {
+    enum class Mode { NOTIFICATION, BUTTON, BOTH }
+
+    /** The flag of the open question: change here when the owner answers. */
+    val MODE = Mode.BOTH
+
+    fun notification(mode: Mode = MODE): Boolean = mode != Mode.BUTTON
+
+    fun button(mode: Mode = MODE): Boolean = mode != Mode.NOTIFICATION
+}

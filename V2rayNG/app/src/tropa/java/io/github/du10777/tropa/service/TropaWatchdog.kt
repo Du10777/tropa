@@ -30,6 +30,7 @@ import io.github.du10777.tropa.data.ConnectionLog
 import io.github.du10777.tropa.data.Connections
 import io.github.du10777.tropa.data.Diagnosis
 import io.github.du10777.tropa.data.TurnConfig
+import io.github.du10777.tropa.data.TurnStart
 import io.github.du10777.tropa.data.EnergyBudget
 import io.github.du10777.tropa.data.EnergyStore
 import io.github.du10777.tropa.data.LogLevel
@@ -84,6 +85,8 @@ class TropaServiceEventsReceiver : BroadcastReceiver() {
             ACTION_TEST_SPEED -> return TropaWatchdog.measureSpeedSoon()
             ACTION_WIFI_ANSWER -> return answerWifi(context, intent)
             ACTION_TEST_WIFI -> return testWifi(intent)
+            CaptchaIpc.ACTION -> return CaptchaIpc.handle(intent, TropaWatchdog)
+            ACTION_TEST_CAPTCHA -> return testCaptcha(intent)
         }
         when (intent.getIntExtra("key", 0)) {
             AppConfig.MSG_STATE_START_SUCCESS -> TropaWatchdog.start(context)
@@ -111,6 +114,13 @@ class TropaServiceEventsReceiver : BroadcastReceiver() {
         /** Test bench without Wi-Fi: pretend one (extras key, metered, label; clear=true goes back), root only. */
         const val ACTION_TEST_WIFI = "io.github.du10777.tropa.action.TEST_WIFI"
 
+        /**
+         * Test bench, debug builds only (release ignores it): the next start of the VK TURN wrapper
+         * shows the wrapper's stand-in captcha (extra kind = redirect | image; clear=true turns it off).
+         * A running wrapper is stopped, so the bypass starts again with it. Root only, like TEST_CELLULAR.
+         */
+        const val ACTION_TEST_CAPTCHA = "io.github.du10777.tropa.action.TEST_CAPTCHA"
+
         /** Lets the watchdog (VPN service process) pick up changed settings right away. */
         fun wakeWatchdog(context: Context) {
             context.sendBroadcast(Intent(ACTION_WAKE).setPackage(context.packageName))
@@ -126,6 +136,14 @@ class TropaServiceEventsReceiver : BroadcastReceiver() {
             MeteredWifi.remember(key, intent.getBooleanExtra("limited", true))
             TropaNotifier.cancelWifi(context)
             TropaWatchdog.wakeUp()
+        }
+
+        private fun testCaptcha(intent: Intent) {
+            if (!com.v2ray.ang.BuildConfig.DEBUG) return
+            val kind = intent.getStringExtra("kind")?.takeIf { it in TurnStart.Captcha.KINDS }
+            TurnBypass.testCaptcha = if (intent.getBooleanExtra("clear", false)) null else kind
+            LogUtil.i("TropaWatchdog", "test captcha: ${TurnBypass.testCaptcha ?: "off"}")
+            TropaWatchdog.restartTurnForTest()
         }
 
         private fun testWifi(intent: Intent) {
@@ -158,7 +176,7 @@ class TropaServiceEventsReceiver : BroadcastReceiver() {
  * every server checked separately, new connections steered to the best live one (open ones are
  * left alone), reconnecting without dropping the VPN when all servers are silent.
  */
-object TropaWatchdog {
+object TropaWatchdog : CaptchaIpc.Target {
     private const val TAG = "TropaWatchdog"
     private const val LATENCY_MAX_BYTES = 32L * 1024
     private const val THROUGHPUT_MAX_BYTES = 256L * 1024
@@ -208,6 +226,10 @@ object TropaWatchdog {
     const val PAUSE_ROAMING = "roaming"
 
     private var scope: CoroutineScope? = null
+
+    /** The running watch session: the captcha screen (UI process) reaches its bypass machine through CaptchaIpc. */
+    @Volatile
+    private var session: Session? = null
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
     /** The active subscription changed: the watch session applies it to the running core. */
@@ -312,7 +334,11 @@ object TropaWatchdog {
         scope?.cancel()
         screenOn = app.getSystemService(PowerManager::class.java)?.isInteractive != false
         registerSignals(app)
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { session -> session.launch { Session(app, session).run() } }
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scope ->
+            val current = Session(app, scope)
+            session = current
+            scope.launch { current.run() }
+        }
         LogUtil.i(TAG, "started")
     }
 
@@ -322,11 +348,36 @@ object TropaWatchdog {
         if (scope != null) ConnectionLog.append(app, ProbeEvent(System.currentTimeMillis(), "stop", "", null, "", ok = true))
         scope?.cancel()
         scope = null
+        session = null
         TurnBypass.SavedStore.save(null)
         unregisterSignals(app)
         WatchStateStore.clear(app)
         TropaNotifier.cancel(app)
         LogUtil.i(TAG, "stopped")
+    }
+
+    // The captcha screen's events (CaptchaIpc): off the main thread, the wrapper calls block.
+    override fun captchaShown(kind: String?) {
+        val s = session ?: return
+        scope?.launch { s.captchaShown(kind) }
+    }
+
+    override fun solveCaptcha(answer: String) {
+        val s = session ?: return
+        scope?.launch { s.solveCaptcha(answer) }
+    }
+
+    override fun refuseCaptcha() {
+        val s = session ?: return
+        scope?.launch { s.refuseCaptcha() }
+    }
+
+    /** Test bench (ACTION_TEST_CAPTCHA): a running wrapper stops, the bypass machine starts it again. */
+    fun restartTurnForTest() {
+        scope?.launch {
+            if (TurnBypass.status().running) TurnBypass.stopTurn()
+            wakeUp()
+        }
     }
 
     /** Check right away (screen turned on, network changed, settings changed). */
@@ -526,6 +577,7 @@ object TropaWatchdog {
             override fun status() = TurnBypass.status()
             override fun networkChanged() = TurnBypass.networkChanged()
             override fun solveCaptcha(answer: String) = TurnBypass.solveCaptcha(answer)
+            override fun refuseCaptcha() = TurnBypass.refuseCaptcha()
             override suspend fun probeTunnel() = checkServer(TurnConfig.TAG).ok
             override suspend fun probeUsual(): String? {
                 val tags = plan.nodes.map { it.tag }.filter { it.isNotEmpty() }
@@ -597,6 +649,10 @@ object TropaWatchdog {
 
         /** The captcha answer of the person (the screen of stage 7 hands it over here). */
         fun solveCaptcha(answer: String): Boolean = bypass.solveCaptcha(answer).also { if (it) wakeUp() }
+
+        fun refuseCaptcha(): Boolean = bypass.refuseCaptcha().also { publishBypass() }
+
+        fun captchaShown(kind: String?) = bypass.captchaShown(kind)
 
         suspend fun run() {
             record(ProbeEvent(System.currentTimeMillis(), "start", "", null, "", ok = true))
@@ -1847,6 +1903,12 @@ object TropaWatchdog {
                 record(ProbeEvent(System.currentTimeMillis(), "paused", "", null, pauseReason.orEmpty(), ok = true))
             }
             loggedPause = pauseReason.takeIf { phase == WatchPhase.PAUSED }
+            // VK asks for a captcha: one notification while it waits, if the notice mode says so (CaptchaNotice).
+            if (phase == WatchPhase.BYPASS_CAPTCHA && this.phase != WatchPhase.BYPASS_CAPTCHA && CaptchaNotice.notification()) {
+                TropaNotifier.notifyCaptcha(context)
+            } else if (phase != WatchPhase.BYPASS_CAPTCHA && this.phase == WatchPhase.BYPASS_CAPTCHA) {
+                TropaNotifier.cancelCaptcha(context)
+            }
             this.phase = phase
             // The line in the VPN's own notification while data goes through VK calls (owner, question 4).
             com.v2ray.ang.handler.NotificationManager.setStatusLine(
@@ -1900,6 +1962,7 @@ object TropaWatchdog {
                     economy = economy,
                     wifiAsk = wifiAsk,
                     bypassError = bypass.lastError.takeIf { phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA },
+                    captcha = if (phase == WatchPhase.BYPASS_CAPTCHA) TurnBypass.status().captcha?.let { CaptchaPrompt(it.kind, it.target) } else null,
                     bypassRetryAt = bypass.retryAt.takeIf { phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA } ?: 0L,
                     trafficBaseRx = trafficBaseRx,
                     trafficBaseTx = trafficBaseTx,

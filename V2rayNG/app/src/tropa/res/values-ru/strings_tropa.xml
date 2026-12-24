@@ -464,4 +464,19 @@
     <string name="tropa_bypass_error_port">локальный порт занят, перезапускаю</string>
     <string name="tropa_bypass_error_other">обход не поднялся</string>
     <string name="tropa_notify_bypass_line">Через звонки VK — белые списки, скорость ограничена</string>
+    <string name="tropa_captcha_title">Подтверждение VK</string>
+    <string name="tropa_captcha_redirect_hint">VK просит подтвердить, что вы не робот. Пройдите проверку ниже — после неё включится обход белых списков.</string>
+    <string name="tropa_captcha_image_hint">VK просит ввести символы с картинки. После этого включится обход белых списков.</string>
+    <string name="tropa_captcha_image_field">Символы с картинки</string>
+    <string name="tropa_captcha_image_failed">Картинка не загрузилась</string>
+    <string name="tropa_captcha_send">Отправить</string>
+    <string name="tropa_captcha_refuse">Не сейчас</string>
+    <string name="tropa_captcha_none">Подтверждение больше не нужно.</string>
+    <string name="tropa_captcha_close">Закрыть</string>
+    <string name="tropa_captcha_confirm">Подтвердить</string>
+    <string name="tropa_captcha_notify_title">VK просит подтверждение</string>
+    <string name="tropa_captcha_notify_text">Нажмите, чтобы пройти проверку и включить обход белых списков</string>
+    <string name="tropa_status_captcha">VK просит подтверждение</string>
+    <string name="tropa_status_captcha_hint">Пройдите проверку — и обход включится. Без неё новая попытка через %1$d с</string>
+    <string name="tropa_status_captcha_hint_notify">Нажмите на уведомление «VK просит подтверждение». Без него новая попытка через %1$d с</string>
 </resources>

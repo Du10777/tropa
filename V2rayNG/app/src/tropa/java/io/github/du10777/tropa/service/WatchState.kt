@@ -125,7 +125,12 @@ data class WatchState(
     val bypassError: String? = null,
     /** When the bypass tries again by itself (BYPASS_FAILED, BYPASS_CAPTCHA), 0 = not planned. */
     val bypassRetryAt: Long = 0L,
+    /** The captcha VK asks for, in BYPASS_CAPTCHA (on the device only, never into the log). */
+    val captcha: CaptchaPrompt? = null,
 )
+
+/** What the captcha screen opens: kind `redirect` (a page) or `image` (a picture to read). */
+data class CaptchaPrompt(val kind: String, val url: String?)
 
 /**
  * Hands the watchdog state from the VPN service process to the UI: stored in the multi-process

@@ -453,4 +453,19 @@
     <string name="tropa_bypass_error_port">local port is busy, restarting</string>
     <string name="tropa_bypass_error_other">the bypass did not come up</string>
     <string name="tropa_notify_bypass_line">Through VK calls — white lists, speed is limited</string>
+    <string name="tropa_captcha_title">VK confirmation</string>
+    <string name="tropa_captcha_redirect_hint">VK asks you to confirm you are not a robot. Pass the check below and the white-list bypass turns on.</string>
+    <string name="tropa_captcha_image_hint">VK asks you to type the characters from the picture. Then the white-list bypass turns on.</string>
+    <string name="tropa_captcha_image_field">Characters from the picture</string>
+    <string name="tropa_captcha_image_failed">The picture did not load</string>
+    <string name="tropa_captcha_send">Send</string>
+    <string name="tropa_captcha_refuse">Not now</string>
+    <string name="tropa_captcha_none">No confirmation is needed any more.</string>
+    <string name="tropa_captcha_close">Close</string>
+    <string name="tropa_captcha_confirm">Confirm</string>
+    <string name="tropa_captcha_notify_title">VK asks for a confirmation</string>
+    <string name="tropa_captcha_notify_text">Tap to pass the check and turn the white-list bypass on</string>
+    <string name="tropa_status_captcha">VK asks for a confirmation</string>
+    <string name="tropa_status_captcha_hint">Pass the check and the bypass turns on. Otherwise next attempt in %1$d s</string>
+    <string name="tropa_status_captcha_hint_notify">Tap the notification «VK asks for a confirmation». Otherwise next attempt in %1$d s</string>
 </resources>

@@ -41,6 +41,8 @@ class BypassMachineTest {
             calls += "networkChanged"
         }
         override fun solveCaptcha(answer: String) = true.also { this.answer = answer }
+        var refused = 0
+        override fun refuseCaptcha() = true.also { refused++ }
         override suspend fun probeTunnel() = tunnelOk
         override suspend fun probeUsual(): String? {
             probes++
@@ -189,6 +191,24 @@ class BypassMachineTest {
         port.status = up()
         step()
         assertEquals(BypassMachine.Phase.UP, m.phase)
+    }
+
+    @Test
+    fun `the person's refusal goes to the wrapper, the captcha retries stay, the log names shown and refused`() {
+        assertFalse(m.refuseCaptcha())
+        m.enter("wifi:home")
+        port.status = TurnStart.Status("bootstrap", null, 0, true)
+        step()
+        m.captchaShown("redirect")
+        assertTrue(m.refuseCaptcha())
+        assertEquals(1, port.refused)
+        assertEquals(BypassMachine.Phase.CAPTCHA, m.phase)
+        assertTrue(m.retryAt > 0)
+        assertTrue(port.logs.any { it == "captcha shown (redirect)" })
+        assertTrue(port.logs.any { it.startsWith("captcha refused") })
+        assertTrue(m.solveCaptcha("token-value"))
+        assertTrue(port.logs.any { it.startsWith("captcha solved") })
+        assertFalse(port.logs.any { it.contains("token-value") })
     }
 
     @Test

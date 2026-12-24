@@ -72,6 +72,18 @@ object TurnBypass {
     fun solveCaptcha(answer: String): Boolean =
         runCatching { Libv2ray.tropaTurnSolveCaptcha(answer) }.onFailure { LogUtil.e(TAG, "captcha answer failed", it) }.isSuccess
 
+    /** The person refused the captcha: the step fails as a captcha, the wrapper tries a new guest later. */
+    fun refuseCaptcha(): Boolean =
+        runCatching { Libv2ray.tropaTurnRefuseCaptcha() }.onFailure { LogUtil.e(TAG, "captcha refusal failed", it) }.isSuccess
+
+    /**
+     * Test bench (debug builds only, TropaServiceEventsReceiver.ACTION_TEST_CAPTCHA): the next
+     * wrapper start shows the wrapper's stand-in captcha of this kind (`redirect` | `image`); null = off.
+     * Kept in the `:daemon` process memory only; release builds never set it.
+     */
+    @Volatile
+    var testCaptcha: String? = null
+
     private fun setActive(value: Boolean) {
         MmkvManager.encodeSettings(ACTIVE, value)
     }
@@ -118,7 +130,7 @@ object TurnBypass {
     }
 
     private fun start(params: TurnParams, port: Int): String? = runCatching {
-        Libv2ray.tropaTurnStart(TurnStart.json(params, port, cacheDir().absolutePath))
+        Libv2ray.tropaTurnStart(TurnStart.json(params, port, cacheDir().absolutePath, testCaptcha.takeIf { com.v2ray.ang.BuildConfig.DEBUG }))
     }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
 
     fun stopTurn() {

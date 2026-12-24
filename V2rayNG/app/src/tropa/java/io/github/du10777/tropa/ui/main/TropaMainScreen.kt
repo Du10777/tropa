@@ -85,6 +85,7 @@ import io.github.du10777.tropa.data.Connection
 import io.github.du10777.tropa.data.ProfileDetails
 import io.github.du10777.tropa.service.CoreState
 import io.github.du10777.tropa.service.TropaWatchdog
+import io.github.du10777.tropa.service.CaptchaNotice
 import io.github.du10777.tropa.service.WatchPhase
 import io.github.du10777.tropa.service.WatchState
 import io.github.du10777.tropa.ui.common.ActionRow
@@ -117,6 +118,8 @@ class MainActions(
     val onOpenUrl: (String) -> Unit = {},
     /** Roaming stopped the traffic: ask again whether to go on. */
     val onRoaming: () -> Unit = {},
+    /** VK asks for a captcha: open the captcha screen ("Подтвердить" in the blue card, CaptchaNotice). */
+    val onCaptcha: () -> Unit = {},
 )
 
 /**
@@ -239,6 +242,7 @@ private fun ConnectionContent(state: MainUiState, actions: MainActions) {
     val roaming = state.core == CoreState.Running && state.watch?.phase == WatchPhase.ROAMING
     StatusBlock(
         state,
+        onCaptcha = actions.onCaptcha,
         onClick = when {
             roaming -> actions.onRoaming
             state.active != null -> actions.onShowDetails
@@ -354,11 +358,12 @@ private fun statusLook(state: MainUiState): StatusLook = when (state.core) {
     CoreState.Failed -> StatusLook.BAD
     CoreState.Stopped, CoreState.Unknown -> StatusLook.IDLE
     CoreState.Running -> when (state.watch?.phase) {
-        // The captcha look is the owner's choice at stage 7: until then a neutral "Connecting…".
-        null, WatchPhase.CHECKING, WatchPhase.BYPASS_STARTING, WatchPhase.BYPASS_CAPTCHA -> StatusLook.PROGRESS
+        null, WatchPhase.CHECKING, WatchPhase.BYPASS_STARTING -> StatusLook.PROGRESS
         WatchPhase.CONNECTED, WatchPhase.CHECKS_OFF, WatchPhase.PAUSED -> StatusLook.GOOD
         // Data through VK calls: its own blue status, the switch is blue too (owner, question 3).
         WatchPhase.BYPASS -> StatusLook.BYPASS
+        // VK asks for a captcha (stage 7): the blue card of the bypass with "Подтвердить" (CaptchaNotice).
+        WatchPhase.BYPASS_CAPTCHA -> StatusLook.BYPASS
         WatchPhase.NO_SERVER, WatchPhase.NO_INTERNET, WatchPhase.ROAMING, WatchPhase.BYPASS_FAILED -> StatusLook.BAD
     }
 }
@@ -393,7 +398,7 @@ private fun bypassReason(kind: String?): String = stringResource(
 )
 
 @Composable
-private fun StatusBlock(state: MainUiState, onClick: (() -> Unit)? = null) {
+private fun StatusBlock(state: MainUiState, onCaptcha: () -> Unit = {}, onClick: (() -> Unit)? = null) {
     val look = statusLook(state)
     val accent = accentOf(look)
     val watch = state.watch
@@ -480,10 +485,14 @@ private fun StatusBlock(state: MainUiState, onClick: (() -> Unit)? = null) {
                 hint = stringResource(R.string.tropa_status_bypass_failed_hint, bypassReason(watch.bypassError), wait)
             }
 
-            // Its own look comes with the owner's answer at stage 7.
+            // VK asks for a captcha: the button or the notification leads to the captcha screen (CaptchaNotice).
             WatchPhase.BYPASS_CAPTCHA -> {
-                title = stringResource(R.string.tropa_status_connecting)
-                hint = stringResource(R.string.tropa_status_bypass_starting_hint)
+                val wait = ((watch.bypassRetryAt - now) / 1000).coerceAtLeast(0).toInt()
+                title = stringResource(R.string.tropa_status_captcha)
+                hint = stringResource(
+                    if (CaptchaNotice.button()) R.string.tropa_status_captcha_hint else R.string.tropa_status_captcha_hint_notify,
+                    wait,
+                )
             }
 
             WatchPhase.ROAMING -> {
@@ -537,6 +546,14 @@ private fun StatusBlock(state: MainUiState, onClick: (() -> Unit)? = null) {
                         stringResource(R.string.tropa_bypass_entry, watch.activeName ?: stringResource(R.string.tropa_route_unknown)),
                     )
                     RouteLine(stringResource(R.string.tropa_route_exit), watch.activeExit ?: stringResource(R.string.tropa_route_unknown))
+                }
+                // VK asks for a captcha: "Подтвердить" opens the captcha screen (the notice mode allows the button).
+                if (state.core == CoreState.Running && watch?.phase == WatchPhase.BYPASS_CAPTCHA && CaptchaNotice.button()) {
+                    Spacer(Modifier.height(10.dp))
+                    androidx.compose.material3.Button(
+                        onClick = onCaptcha,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = TropaColors.Info),
+                    ) { Text(stringResource(R.string.tropa_captcha_confirm)) }
                 }
             }
         }

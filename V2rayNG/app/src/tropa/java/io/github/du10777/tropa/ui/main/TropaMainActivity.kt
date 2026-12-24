@@ -163,6 +163,7 @@ class TropaMainActivity : HelperBaseComponentActivity() {
                     onOpenLog = { startActivity(Intent(this, TropaLogActivity::class.java)) },
                     onOpenGeo = { ref -> startActivity(TropaGeoActivity.intent(this, ref.file, ref.code)) },
                     onRoaming = viewModel::askRoamingAgain,
+                    onCaptcha = { io.github.du10777.tropa.ui.captcha.TropaCaptchaActivity.open(this) },
                 ),
             )
             if (state.roamingAsk) {

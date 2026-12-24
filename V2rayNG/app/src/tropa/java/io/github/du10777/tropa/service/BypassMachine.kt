@@ -55,6 +55,7 @@ class BypassMachine(
         fun status(): TurnStart.Status
         fun networkChanged()
         fun solveCaptcha(answer: String): Boolean
+        fun refuseCaptcha(): Boolean
 
         /** A check of the bypass outbound through the tunnel. */
         suspend fun probeTunnel(): Boolean
@@ -260,9 +261,22 @@ class BypassMachine(
     fun solveCaptcha(answer: String): Boolean {
         if (phase != Phase.CAPTCHA) return false
         val ok = port.solveCaptcha(answer)
-        port.log("captcha", ok, if (ok) "answered by the person" else "the answer did not go to the wrapper")
+        port.log("captcha", ok, if (ok) "solved: answered by the person" else "solved: the answer did not go to the wrapper")
         if (ok) begin()
         return ok
+    }
+
+    /** The person refused the captcha: the wrapper tries a new guest later, the automatic retries stay. */
+    fun refuseCaptcha(): Boolean {
+        if (phase != Phase.CAPTCHA) return false
+        val ok = port.refuseCaptcha()
+        port.log("captcha", ok, if (ok) "refused by the person" else "refused: the refusal did not go to the wrapper")
+        return ok
+    }
+
+    /** The captcha screen opened (the log only: never the URL or the answer). */
+    fun captchaShown(kind: String?) {
+        if (phase == Phase.CAPTCHA) port.log("captcha", true, "shown (${kind ?: "unknown"})")
     }
 
     private fun fail(kind: String, detail: String): Outcome {

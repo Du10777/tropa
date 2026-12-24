@@ -154,17 +154,49 @@ data class TurnParams(
 
 /** Start parameters of the `tropa_turn` wrapper (`Libv2ray.tropaTurnStart`); `reorder_ms` is left to its default. */
 object TurnStart {
-    fun json(params: TurnParams, port: Int, cacheDir: String): String = JsonObject().apply {
+    /** [testCaptcha] (`redirect` | `image`): the wrapper's stand-in captcha, debug builds only (TurnBypass.testCaptcha). */
+    fun json(params: TurnParams, port: Int, cacheDir: String, testCaptcha: String? = null): String = JsonObject().apply {
         addProperty("server", params.server)
         addProperty("mode", params.mode)
         addProperty("conns", params.conns)
         addProperty("listen", "127.0.0.1:$port")
         addProperty("cache_dir", cacheDir)
         if (params.udp) addProperty("udp", true)
+        if (testCaptcha in Captcha.KINDS) addProperty("test_captcha", testCaptcha)
     }.toString()
 
+    /**
+     * The captcha VK asks for (design §3а): `redirect` — a page to open ([url], the answer is the
+     * `success_token` of `captchaNotRobot.check`), `image` — a picture ([image]), the answer is its text.
+     * The URL may carry a session token: never into the log.
+     */
+    data class Captcha(val kind: String, val url: String?, val image: String?, val step: String?) {
+        /** What the screen opens: the page or the picture. */
+        val target: String? get() = if (kind == REDIRECT) url else image
+
+        companion object {
+            const val REDIRECT = "redirect"
+            const val IMAGE = "image"
+            val KINDS = setOf(REDIRECT, IMAGE)
+
+            fun parse(element: com.google.gson.JsonElement?): Captcha? {
+                val obj = element?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+                fun str(key: String) = obj.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotEmpty() }
+                val kind = str("kind")?.takeIf { it in KINDS } ?: return null
+                return Captcha(kind, str("url"), str("image"), str("step")).takeIf { it.target != null }
+            }
+        }
+    }
+
     /** The wrapper's status (`Libv2ray.tropaTurnStatus`), just what the controller needs. */
-    data class Status(val state: String, val errorKind: String?, val activeConns: Int, val captchaPending: Boolean) {
+    data class Status(
+        val state: String,
+        val errorKind: String?,
+        val activeConns: Int,
+        val captchaPending: Boolean,
+        /** The captcha waiting for the person's answer (with [captchaPending]), else null. */
+        val captcha: Captcha? = null,
+    ) {
         val running: Boolean get() = state in RUNNING
 
         companion object {
@@ -179,6 +211,7 @@ object TurnStart {
                     errorKind = str("last_error_kind")?.takeIf { it.isNotEmpty() },
                     activeConns = str("active_conns")?.toIntOrNull() ?: 0,
                     captchaPending = root.get("captcha_pending")?.takeIf { it.isJsonPrimitive }?.asBoolean == true,
+                    captcha = Captcha.parse(root.get("captcha")),
                 )
             }
         }

@@ -26,6 +26,8 @@ import io.github.du10777.tropa.ui.settings.TropaSettingsList
 import io.github.du10777.tropa.ui.settings.TurnBypassRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.asImageBitmap
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -197,6 +199,49 @@ class TropaScreenshotTest {
     @Test
     fun bypassFailed() = shot("9c_bypass_failed") {
         TropaMainScreen(loaded(CoreState.Running, watch = bypassWatch(WatchPhase.BYPASS_FAILED, error = "network")), showAddSheet = false, actions = noop)
+    }
+
+    @Test
+    fun bypassCaptcha() = shot("11a_bypass_captcha") {
+        TropaMainScreen(
+            loaded(CoreState.Running, watch = bypassWatch(WatchPhase.BYPASS_CAPTCHA, error = "captcha").copy(
+                captcha = io.github.du10777.tropa.service.CaptchaPrompt("redirect", "https://id.vk.ru/not_robot_captcha"),
+            )),
+            showAddSheet = false,
+            actions = noop,
+        )
+    }
+
+    @Test
+    fun captchaRedirect() = shot("11b_captcha_redirect") {
+        io.github.du10777.tropa.ui.captcha.CaptchaScreen(
+            prompt = io.github.du10777.tropa.service.CaptchaPrompt("redirect", "https://id.vk.ru/not_robot_captcha"),
+            onSolve = {}, onRefuse = {}, onClose = {},
+            // Robolectric draws no WebView: a stand-in box where the VK page goes.
+            page = { _, modifier ->
+                androidx.compose.foundation.layout.Box(
+                    modifier.padding(16.dp).then(androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Color(0xFFEFF2F6))),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) { androidx.compose.material3.Text("страница проверки VK (WebView)") }
+            },
+            image = { null },
+        )
+    }
+
+    @Test
+    fun captchaImage() = shot("11c_captcha_image") {
+        val bitmap = android.graphics.Bitmap.createBitmap(300, 80, android.graphics.Bitmap.Config.ARGB_8888).apply {
+            val canvas = android.graphics.Canvas(this)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            val paint = android.graphics.Paint().apply { color = android.graphics.Color.DKGRAY; textSize = 56f; isAntiAlias = true }
+            canvas.drawText("4 7 2 9 1", 40f, 60f, paint)
+        }.asImageBitmap()
+        io.github.du10777.tropa.ui.captcha.CaptchaScreen(
+            prompt = io.github.du10777.tropa.service.CaptchaPrompt("image", "http://127.0.0.1:1/captcha.png"),
+            onSolve = {}, onRefuse = {}, onClose = {},
+            page = { _, _ -> },
+            image = { bitmap },
+        )
     }
 
     private fun settings(row: TurnBypassRow?) = shot(
