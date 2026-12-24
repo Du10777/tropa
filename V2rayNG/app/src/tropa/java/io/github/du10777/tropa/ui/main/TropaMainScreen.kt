@@ -416,7 +416,7 @@ private fun StatusBlock(state: MainUiState, onClick: (() -> Unit)? = null) {
                 val wait = ((watch.nextRetryAt - now) / 1000).coerceAtLeast(0).toInt()
                 // What the diagnosis found tells the person more than "no connection".
                 val (titleRes, hintRes) = when (watch.diagnosis) {
-                    "WHITELIST" -> R.string.tropa_status_whitelist to R.string.tropa_status_whitelist_hint
+                    "WHITELIST", "WHITELIST_WEAK" -> R.string.tropa_status_whitelist to R.string.tropa_status_whitelist_hint
                     "SERVERS_BLOCKED" -> R.string.tropa_status_blocked to R.string.tropa_status_blocked_hint
                     "SERVERS_REACHABLE" -> R.string.tropa_status_reachable to R.string.tropa_status_reachable_hint
                     else -> R.string.tropa_status_no_server to R.string.tropa_status_no_server_hint
