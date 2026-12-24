@@ -36,12 +36,41 @@ object TurnBypass {
     const val HEADER = "tropa-turn"
     private const val ACTIVE = "tropa_turn_bypass_active"
     private const val PORT = "tropa_turn_port"
+    private const val ENABLED = "tropa_turn_bypass_enabled"
+    private const val SAVED = "tropa_turn_bypass_saved"
     private val PORTS = 20000..59999
     private val random = SecureRandom()
 
     /** Whether the core runs (or is to run) the bypass config. */
     val active: Boolean
         get() = MmkvManager.decodeSettingsBool(ACTIVE, false)
+
+    /** The switch "Обход белых списков" (В2): on by default, shared by all connections; off = no bypass. */
+    var enabled: Boolean
+        get() = MmkvManager.decodeSettingsBool(ENABLED, true)
+        set(value) {
+            MmkvManager.encodeSettings(ENABLED, value)
+        }
+
+    /** "The bypass was on in network N until T" across deaths of the `:daemon` process (design §3). */
+    object SavedStore : BypassMachine.Store {
+        override fun load(): BypassMachine.Saved? = MmkvManager.decodeSettingsString(SAVED)
+            ?.split('|')?.takeIf { it.size == 2 }
+            ?.let { (until, network) -> until.toLongOrNull()?.let { BypassMachine.Saved(network, it) } }
+
+        override fun save(saved: BypassMachine.Saved?) {
+            MmkvManager.encodeSettings(SAVED, saved?.let { "${it.until}|${it.network.replace('|', '/')}" } ?: "")
+        }
+    }
+
+    /** The phone's network changed: the wrapper re-dials its connections on the new path. */
+    fun networkChanged() {
+        runCatching { Libv2ray.tropaTurnNetworkChanged() }.onFailure { LogUtil.e(TAG, "wrapper network change failed", it) }
+    }
+
+    /** The person's captcha answer (the screen of stage 7): a token (redirect) or the text (image). */
+    fun solveCaptcha(answer: String): Boolean =
+        runCatching { Libv2ray.tropaTurnSolveCaptcha(answer) }.onFailure { LogUtil.e(TAG, "captcha answer failed", it) }.isSuccess
 
     private fun setActive(value: Boolean) {
         MmkvManager.encodeSettings(ACTIVE, value)

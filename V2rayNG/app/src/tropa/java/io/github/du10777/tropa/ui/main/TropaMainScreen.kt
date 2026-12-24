@@ -354,9 +354,10 @@ private fun statusLook(state: MainUiState): StatusLook = when (state.core) {
     CoreState.Failed -> StatusLook.BAD
     CoreState.Stopped, CoreState.Unknown -> StatusLook.IDLE
     CoreState.Running -> when (state.watch?.phase) {
-        null, WatchPhase.CHECKING -> StatusLook.PROGRESS
-        WatchPhase.CONNECTED, WatchPhase.CHECKS_OFF, WatchPhase.PAUSED -> StatusLook.GOOD
-        WatchPhase.NO_SERVER, WatchPhase.NO_INTERNET, WatchPhase.ROAMING -> StatusLook.BAD
+        null, WatchPhase.CHECKING, WatchPhase.BYPASS_STARTING -> StatusLook.PROGRESS
+        // Stage 6 gives the bypass its own blue look (design §6).
+        WatchPhase.CONNECTED, WatchPhase.CHECKS_OFF, WatchPhase.PAUSED, WatchPhase.BYPASS -> StatusLook.GOOD
+        WatchPhase.NO_SERVER, WatchPhase.NO_INTERNET, WatchPhase.ROAMING, WatchPhase.BYPASS_FAILED, WatchPhase.BYPASS_CAPTCHA -> StatusLook.BAD
     }
 }
 
@@ -443,6 +444,23 @@ private fun StatusBlock(state: MainUiState, onClick: (() -> Unit)? = null) {
             WatchPhase.PAUSED -> {
                 title = stringResource(R.string.tropa_status_connected)
                 hint = stringResource(if (watch.pause == TropaWatchdog.PAUSE_ROAMING) R.string.tropa_status_paused_roaming else R.string.tropa_status_paused_weak)
+            }
+
+            // Placeholders until stage 6 brings the bypass texts and the blue look (design §6).
+            WatchPhase.BYPASS_STARTING -> {
+                title = stringResource(R.string.tropa_status_checking)
+                hint = stringResource(R.string.tropa_status_checking_hint)
+            }
+
+            WatchPhase.BYPASS -> {
+                title = stringResource(R.string.tropa_status_connected)
+                hint = ""
+            }
+
+            WatchPhase.BYPASS_FAILED, WatchPhase.BYPASS_CAPTCHA -> {
+                val wait = ((watch.bypassRetryAt - now) / 1000).coerceAtLeast(0).toInt()
+                title = stringResource(R.string.tropa_status_whitelist)
+                hint = stringResource(R.string.tropa_status_whitelist_hint, watch.attempt, wait)
             }
 
             WatchPhase.ROAMING -> {

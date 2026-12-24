@@ -136,7 +136,7 @@ object Diagnosis {
         "https://www.cloudflare.com/cdn-cgi/trace",
         "https://www.wikipedia.org/",
         "https://github.com/",
-        "https://www.msftconnecttest.com/connecttest.txt",
+        "https://www.microsoft.com/",
         "https://aws.amazon.com/",
         "https://www.fastly.com/",
         "https://captive.apple.com/hotspot-detect.html",

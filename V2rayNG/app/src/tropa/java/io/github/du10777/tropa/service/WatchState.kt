@@ -27,6 +27,18 @@ enum class WatchPhase {
 
     /** Roaming in a country the user has not agreed to: traffic through Tropa is stopped, the VPN stays up. */
     ROAMING,
+
+    /** A confirmed white list: the bypass through VK calls starts (design §3). */
+    BYPASS_STARTING,
+
+    /** Data goes through VK calls (the white-list bypass). */
+    BYPASS,
+
+    /** A confirmed white list, the bypass did not come up (WatchState.bypassError, retry at bypassRetryAt). */
+    BYPASS_FAILED,
+
+    /** VK asks for a captcha (design §3а): new guests after 2/5/10/30 min, or the person answers. */
+    BYPASS_CAPTCHA,
 }
 
 data class WatchNode(
@@ -109,6 +121,10 @@ data class WatchState(
     val economy: Boolean = false,
     /** A metered Wi-Fi the person has not answered about (its key): the main screen asks whether it is limited. */
     val wifiAsk: String? = null,
+    /** The wrapper's error kind in BYPASS_FAILED / BYPASS_CAPTCHA: captcha | network | quota | server | link | port. */
+    val bypassError: String? = null,
+    /** When the bypass tries again by itself (BYPASS_FAILED, BYPASS_CAPTCHA), 0 = not planned. */
+    val bypassRetryAt: Long = 0L,
 )
 
 /**

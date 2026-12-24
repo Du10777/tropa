@@ -57,6 +57,15 @@ object TurnWhitelist {
         return if (down >= base) Source.DOWNLOADED else Source.BUILT_IN
     }
 
+    /** A failed download of a version is tried again only this late (subscriptions update often). */
+    const val RETRY_AFTER_MS = 30 * 60_000L
+
+    /** The last failed download per version, for this process. */
+    private val failedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Whether a download of a version that failed at [lastFailAt] may be tried again at [now]. */
+    fun retryDue(lastFailAt: Long?, now: Long): Boolean = lastFailAt == null || now - lastFailAt >= RETRY_AFTER_MS || now < lastFailAt
+
     /** Whether the server's [server] version is worth downloading over the list in use ([current]). */
     fun shouldDownload(server: String?, current: String?, builtIn: String?): Boolean {
         val date = dateOf(server) ?: return false
@@ -200,6 +209,7 @@ object TurnWhitelist {
         val context = AngApplication.application
         val current = currentVersion(context)
         if (!shouldDownload(serverVersion, current, builtInVersion(context))) return false
+        if (!retryDue(failedAt[serverVersion ?: return false], System.currentTimeMillis())) return false
         val datUrl = fileUrl(subscriptionUrl, TurnConfig.WL_DAT) ?: return false
         val domainsUrl = fileUrl(subscriptionUrl, DOMAINS) ?: return false
         val problem = try {
@@ -226,6 +236,7 @@ object TurnWhitelist {
             "download failed: ${e.javaClass.simpleName}${e.message?.takeIf { it.startsWith("HTTP ") }?.let { " $it" }.orEmpty()}"
         }
         if (problem != null) {
+            failedAt[serverVersion!!] = System.currentTimeMillis()
             log(connection, false, "white list $serverVersion not taken ($problem), ${current ?: "built-in"} stays")
             return false
         }

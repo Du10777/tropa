@@ -29,6 +29,7 @@ import io.github.du10777.tropa.data.CheckSettings
 import io.github.du10777.tropa.data.ConnectionLog
 import io.github.du10777.tropa.data.Connections
 import io.github.du10777.tropa.data.Diagnosis
+import io.github.du10777.tropa.data.TurnConfig
 import io.github.du10777.tropa.data.EnergyBudget
 import io.github.du10777.tropa.data.EnergyStore
 import io.github.du10777.tropa.data.LogLevel
@@ -212,6 +213,9 @@ object TropaWatchdog {
     /** The active subscription changed: the watch session applies it to the running core. */
     private val subscriptionChanged = AtomicBoolean(false)
 
+    /** The phone's network appeared or went (the bypass tells its wrapper, design §3). */
+    private val networkChanged = AtomicBoolean(false)
+
     @Volatile
     private var screenOn = true
     private var signalsRegistered = false
@@ -318,6 +322,7 @@ object TropaWatchdog {
         if (scope != null) ConnectionLog.append(app, ProbeEvent(System.currentTimeMillis(), "stop", "", null, "", ok = true))
         scope?.cancel()
         scope = null
+        TurnBypass.SavedStore.save(null)
         unregisterSignals(app)
         WatchStateStore.clear(app)
         TropaNotifier.cancel(app)
@@ -354,11 +359,13 @@ object TropaWatchdog {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 logNetwork(app)
+                networkChanged.set(true)
                 wakeUp()
             }
 
             override fun onLost(network: Network) {
                 logNetwork(app)
+                networkChanged.set(true)
                 wakeUp()
             }
 
@@ -502,6 +509,95 @@ object TropaWatchdog {
         private val trafficBaseRx = TrafficStats.getUidRxBytes(Process.myUid()).coerceAtLeast(0)
         private val trafficBaseTx = TrafficStats.getUidTxBytes(Process.myUid()).coerceAtLeast(0)
 
+        /** The white-list bypass phases (design §3): the machine and what it asks of the session. */
+        private val bypass = BypassMachine(BypassPort(), TurnBypass.SavedStore)
+
+        private inner class BypassPort : BypassMachine.Port {
+            override fun enabled() = TurnBypass.enabled
+            override fun params() = TurnBypass.params()
+            override fun enter() = TurnBypass.enter()
+            override fun exit(keepTurn: Boolean) {
+                TurnBypass.exit(keepTurn)
+            }
+            override fun startTurn() = TurnBypass.params()?.let { TurnBypass.startTurn(it) == null } ?: false
+            override fun stopTurn() = TurnBypass.stopTurn()
+            override fun status() = TurnBypass.status()
+            override fun networkChanged() = TurnBypass.networkChanged()
+            override fun solveCaptcha(answer: String) = TurnBypass.solveCaptcha(answer)
+            override suspend fun probeTunnel() = checkServer(TurnConfig.TAG).ok
+            override suspend fun probeUsual(): String? {
+                val tags = plan.nodes.map { it.tag }.filter { it.isNotEmpty() }
+                if (tags.isEmpty()) return null
+                val results = probeAll(tags)
+                return results.filterValues { it.ok }.keys.minByOrNull { selector.rankMs(it) ?: Long.MAX_VALUE }
+            }
+            override fun log(target: String, ok: Boolean, detail: String) =
+                record(ProbeEvent(System.currentTimeMillis(), "bypass", "", null, target, ok = ok, detail = detail))
+        }
+
+        /** The key of the phone's own network (the bypass is remembered per network). */
+        private fun networkKey(): String {
+            val cm = context.getSystemService(ConnectivityManager::class.java) ?: return "none"
+            val network = runCatching { underlyingNetwork(cm) }.getOrNull() ?: return "none"
+            return confirmKey(cm, network, cellular(), network.toString())
+        }
+
+        /**
+         * Runs the bypass until it ends (design §3): a return to the usual servers, the switch
+         * off, or no network. True when the session should go on with the usual connect.
+         */
+        private suspend fun runBypass(resume: Boolean = false) {
+            val key = networkKey()
+            networkChanged.set(false)
+            var outcome = if (resume) bypass.resume(key) else bypass.enter(key)
+            publishBypass()
+            while (currentCoroutineContext().isActive) {
+                when (val current = outcome) {
+                    is BypassMachine.Outcome.Stay -> waitForWake(current.waitMs)
+                    is BypassMachine.Outcome.Returned -> {
+                        diagnosis = null
+                        confirmation.reset()
+                        return
+                    }
+                    BypassMachine.Outcome.Disabled -> return
+                    BypassMachine.Outcome.Offline -> {
+                        connectedAt = 0L
+                        publish(WatchPhase.NO_INTERNET)
+                        return
+                    }
+                }
+                refreshSettings()
+                if (networkChanged.getAndSet(false)) {
+                    val now = networkKey()
+                    bypass.networkChanged(online = now != "none", network = now)
+                }
+                outcome = bypass.step(screenOn)
+                publishBypass()
+            }
+        }
+
+        /** The bypass phase for the screens; data through VK calls counts as a connection for the notifications. */
+        private fun publishBypass() {
+            val phase = when (bypass.phase) {
+                BypassMachine.Phase.STARTING -> WatchPhase.BYPASS_STARTING
+                BypassMachine.Phase.UP -> WatchPhase.BYPASS
+                BypassMachine.Phase.FAILED -> WatchPhase.BYPASS_FAILED
+                BypassMachine.Phase.CAPTCHA -> WatchPhase.BYPASS_CAPTCHA
+                BypassMachine.Phase.NONE -> return
+            }
+            if (phase == WatchPhase.BYPASS && this.phase != WatchPhase.BYPASS) {
+                if (connectedAt == 0L) connectedAt = System.currentTimeMillis()
+                if (lostNotified) TropaNotifier.notifyRestored(context)
+                lostNotified = false
+                everConnected = true
+            }
+            if (phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA) notifyLost()
+            publish(phase)
+        }
+
+        /** The captcha answer of the person (the screen of stage 7 hands it over here). */
+        fun solveCaptcha(answer: String): Boolean = bypass.solveCaptcha(answer).also { if (it) wakeUp() }
+
         suspend fun run() {
             record(ProbeEvent(System.currentTimeMillis(), "start", "", null, "", ok = true))
             lastNetwork = null
@@ -531,8 +627,20 @@ object TropaWatchdog {
                     }
                     if (subscriptionChanged.getAndSet(false)) applyUnchecked()
                     if (pauseReason == PAUSE_WEAK && CheckSettings.enabled) diagnoseInPause() else pauseRxMark = -1L
+                    if (pauseReason == PAUSE_WEAK && CheckSettings.enabled &&
+                        bypass.shouldEnter(diagnosis?.bypassPossible == true, confirmation.state == Diagnosis.Confirmation.State.CONFIRMED)
+                    ) {
+                        runBypass()
+                        continue
+                    }
                     publish(if (pauseReason != null) WatchPhase.PAUSED else WatchPhase.CHECKS_OFF)
                     waitForWake(if (pauseReason != null) PAUSE_RECHECK_MS else CHECKS_OFF_RECHECK_MS)
+                    continue
+                }
+                bypass.idle()
+                if (bypass.resumeDue(networkKey())) {
+                    runBypass(resume = true)
+                    attempt = 0
                     continue
                 }
                 if (attempt == 0) publish(WatchPhase.CHECKING)
@@ -543,6 +651,12 @@ object TropaWatchdog {
                     if (monitor()) continue
                 }
                 attempt++
+                // All usual servers died again soon after a return from the bypass: straight back (design §3 п. 5).
+                if (bypass.quickReentryDue()) {
+                    runBypass()
+                    attempt = 0
+                    continue
+                }
                 // No server answers: what does the network let through? Nothing at all = the phone's
                 // own network is down, then Tropa waits for it instead of reconnecting.
                 if (Diagnosis.offline(diagnose().verdict)) {
@@ -550,6 +664,11 @@ object TropaWatchdog {
                     publish(WatchPhase.NO_INTERNET)
                     notifyLost()
                     waitForWake(NO_INTERNET_RECHECK_MS)
+                    continue
+                }
+                if (bypass.shouldEnter(diagnosis?.bypassPossible == true, confirmation.state == Diagnosis.Confirmation.State.CONFIRMED)) {
+                    runBypass()
+                    attempt = 0
                     continue
                 }
                 val pauseMs = NodeSelector.backoffSeconds(attempt) * 1000
@@ -584,6 +703,9 @@ object TropaWatchdog {
             cfg = runCatching { CheckSettings.current() }.onFailure { LogUtil.e(TAG, "cannot read the check settings", it) }
                 .getOrDefault(cfg)
             selector.tune(cfg)
+            diagnosisExtras = TurnBypass.params()?.let {
+                Diagnosis.Extras(it.whitelistUrls.orEmpty(), it.foreignUrls.orEmpty(), it.controlUrls.orEmpty())
+            } ?: Diagnosis.Extras()
             energy.settings = runCatching { EnergyStore.settings() }.getOrDefault(energy.settings)
         }
 
@@ -1658,7 +1780,12 @@ object TropaWatchdog {
             val since = pauseDiagnosedAt.takeIf { it > 0 }?.let { now - it }
             if (!Diagnosis.pauseDiagnosisDue(now - pauseRxMovedAt, since, confirmation.state)) return
             pauseDiagnosedAt = now
-            diagnose()
+            val result = diagnose()
+            // Between the two runs of a white list: one usual reconnect (design §2).
+            if (result.verdict == Diagnosis.Verdict.WHITELIST && confirmation.state == Diagnosis.Confirmation.State.PENDING) {
+                record(ProbeEvent(System.currentTimeMillis(), "reload", "", null, "", ok = true, detail = "white list once: a reconnect before the second run"))
+                reconnect(1, rotate = false)
+            }
             // The probes' own bytes are not traffic of the tunnel.
             pauseRxMark = TrafficStats.getUidRxBytes(Process.myUid()).coerceAtLeast(0)
         }
@@ -1759,12 +1886,14 @@ object TropaWatchdog {
                     nodes = nodes,
                     alwaysOn = if (q) vpn?.isAlwaysOn else null,
                     lockdown = if (q) vpn?.isLockdownEnabled else null,
-                    connectedAt = if (phase == WatchPhase.CONNECTED || phase == WatchPhase.CHECKS_OFF || phase == WatchPhase.PAUSED) connectedAt else 0L,
+                    connectedAt = if (phase == WatchPhase.CONNECTED || phase == WatchPhase.CHECKS_OFF || phase == WatchPhase.PAUSED || phase == WatchPhase.BYPASS) connectedAt else 0L,
                     pause = pauseReason.takeIf { phase == WatchPhase.PAUSED },
                     diagnosis = diagnosis?.verdict?.name?.takeIf { phase == WatchPhase.NO_SERVER || phase == WatchPhase.NO_INTERNET },
                     roamingMcc = roamingMcc.takeIf { phase == WatchPhase.ROAMING },
                     economy = economy,
                     wifiAsk = wifiAsk,
+                    bypassError = bypass.lastError.takeIf { phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA },
+                    bypassRetryAt = bypass.retryAt.takeIf { phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA } ?: 0L,
                     trafficBaseRx = trafficBaseRx,
                     trafficBaseTx = trafficBaseTx,
                 )
