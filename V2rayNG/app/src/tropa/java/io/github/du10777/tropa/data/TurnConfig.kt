@@ -29,11 +29,14 @@ object TurnConfig {
     const val WL_RULE = "ext:wl.dat:wl"
 
     /**
-     * The self-test name and the address it gets in the bypass. A WireGuard outbound sends IP packets,
-     * so it resolves the name first, and no resolver knows `selftest.tropa.internal`: the self-test
-     * through `tropa-turn` failed ("closed pipe") and the card said "Exit: unknown". With this address
-     * the request reaches the server, whose WireGuard inbound sniffs the HTTP Host and routes the
-     * name to its self-test (`x2c-selftest`). The address itself is never used past the server.
+     * The self-test name and the address it gets in the bypass. A WireGuard outbound sends IP packets:
+     * by itself Xray resolves a name target inside the tunnel (1.1.1.1 through the server), where no
+     * resolver knows `selftest.tropa.internal`, so the self-test through `tropa-turn` failed ("closed
+     * pipe") and the card said "Exit: unknown". The library's self-test resolves the target of a
+     * WireGuard outbound by the core DNS first (`tropaWireGuardTarget`, lib `tropa_selftest.go`),
+     * whose static hosts give it this address; the request keeps the name in its Host header, and the
+     * server's WireGuard inbound sniffs it and routes it to its self-test (`x2c-selftest`). The
+     * address itself is never used past the server.
      */
     const val SELFTEST_HOST = "selftest.tropa.internal"
     const val SELFTEST_IP = "10.255.255.254"
