@@ -29,6 +29,16 @@ object TurnConfig {
     const val WL_RULE = "ext:wl.dat:wl"
 
     /**
+     * The self-test name and the address it gets in the bypass. A WireGuard outbound sends IP packets,
+     * so it resolves the name first, and no resolver knows `selftest.tropa.internal`: the self-test
+     * through `tropa-turn` failed ("closed pipe") and the card said "Exit: unknown". With this address
+     * the request reaches the server, whose WireGuard inbound sniffs the HTTP Host and routes the
+     * name to its self-test (`x2c-selftest`). The address itself is never used past the server.
+     */
+    const val SELFTEST_HOST = "selftest.tropa.internal"
+    const val SELFTEST_IP = "10.255.255.254"
+
+    /**
      * The WireGuard outbound the bypass takes from the connection's configs (JSON subscriptions of
      * 3X-UI carry the server's WireGuard inbound as `127.0.0.1:9000`): the first one whose peer
      * endpoint is [endpoint], or the first WireGuard outbound at all without [endpoint]. A copy.
@@ -61,6 +71,9 @@ object TurnConfig {
         val direct = directTag(outbounds)
         outbounds.add(turnOutbound(wireGuard, port))
         root.add("outbounds", outbounds)
+        val dns = root.obj("dns") ?: JsonObject().also { root.add("dns", it) }
+        val hosts = dns.obj("hosts") ?: JsonObject().also { dns.add("hosts", it) }
+        hosts.addProperty(SELFTEST_HOST, SELFTEST_IP)
 
         val routing = root.obj("routing") ?: JsonObject().also { root.add("routing", it) }
         // Rule 2 sends every name to the tunnel before the subnets rule, so nothing is resolved for routing.

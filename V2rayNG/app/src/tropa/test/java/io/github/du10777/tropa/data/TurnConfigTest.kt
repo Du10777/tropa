@@ -61,6 +61,17 @@ class TurnConfigTest {
     }
 
     @Test
+    fun `the self-test name gets an address the WireGuard outbound can send to, other hosts kept`() {
+        val withHosts = vlessConfig.replaceFirst("{", "{\"dns\":{\"hosts\":{\"a.example\":\"1.2.3.4\"}},")
+        val root = JsonParser.parseString(TurnConfig.build(withHosts, wg(), 41234, emptyList(), false)).asJsonObject
+        val hosts = root["dns"].asJsonObject["hosts"].asJsonObject
+        assertEquals(TurnConfig.SELFTEST_IP, hosts[TurnConfig.SELFTEST_HOST].asString)
+        assertEquals("1.2.3.4", hosts["a.example"].asString)
+        val plain = JsonParser.parseString(TurnConfig.build(vlessConfig, wg(), 41234, emptyList(), false)).asJsonObject
+        assertEquals(TurnConfig.SELFTEST_IP, plain["dns"].asJsonObject["hosts"].asJsonObject[TurnConfig.SELFTEST_HOST].asString)
+    }
+
+    @Test
     fun `the WireGuard outbound goes to the wrapper port as tropa-turn`() {
         val root = JsonParser.parseString(TurnConfig.build(vlessConfig, wg(), 41234, emptyList(), false)).asJsonObject
         val outbounds = root["outbounds"].asJsonArray.map { it.asJsonObject }
