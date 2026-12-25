@@ -112,4 +112,15 @@ class TurnConfigTest {
         val tail = rules.takeLast(4).map { it["outboundTag"].asString }
         assertEquals(listOf("direct", "tropa-turn", "direct", "tropa-turn"), tail)
     }
+
+    @Test
+    fun `the server peer's public key goes to the wrapper`() {
+        assertEquals("PUB", TurnConfig.peerKey(wg(), "127.0.0.1:9000"))
+        assertEquals("PUB", TurnConfig.peerKey(wg(), null))
+        val two = JsonParser.parseString(
+            """{"protocol":"wireguard","settings":{"peers":[{"publicKey":"A","endpoint":"1.1.1.1:1"},{"publicKey":"B","endpoint":"127.0.0.1:9000"}]}}""",
+        ).asJsonObject
+        assertEquals("B", TurnConfig.peerKey(two, "127.0.0.1:9000"))
+        assertNull(TurnConfig.peerKey(JsonParser.parseString("""{"protocol":"wireguard","settings":{"peers":[{}]}}""").asJsonObject, null))
+    }
 }

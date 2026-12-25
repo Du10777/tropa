@@ -368,14 +368,14 @@ object TropaWatchdog : CaptchaIpc.Target {
         scope?.launch { s.captchaShown(kind) }
     }
 
-    override fun solveCaptcha(answer: String) {
+    override fun solveCaptcha(id: Long, answer: String) {
         val s = session ?: return
-        scope?.launch { s.solveCaptcha(answer) }
+        scope?.launch { s.solveCaptcha(id, answer) }
     }
 
-    override fun refuseCaptcha() {
+    override fun refuseCaptcha(id: Long) {
         val s = session ?: return
-        scope?.launch { s.refuseCaptcha() }
+        scope?.launch { s.refuseCaptcha(id) }
     }
 
     /** Test bench (ACTION_TEST_CAPTCHA): a running wrapper stops, the bypass machine starts it again. */
@@ -588,8 +588,8 @@ object TropaWatchdog : CaptchaIpc.Target {
             override fun stopTurn() = TurnBypass.stopTurn()
             override fun status() = TurnBypass.status()
             override fun networkChanged() = TurnBypass.networkChanged()
-            override fun solveCaptcha(answer: String) = TurnBypass.solveCaptcha(answer)
-            override fun refuseCaptcha() = TurnBypass.refuseCaptcha()
+            override fun solveCaptcha(id: Long, answer: String) = TurnBypass.solveCaptcha(id, answer)
+            override fun refuseCaptcha(id: Long) = TurnBypass.refuseCaptcha(id)
             override suspend fun probeTunnel() = checkServer(TurnConfig.TAG).ok
             override suspend fun probeUsual(): String? {
                 val tags = plan.nodes.map { it.tag }.filter { it.isNotEmpty() }
@@ -661,9 +661,9 @@ object TropaWatchdog : CaptchaIpc.Target {
         }
 
         /** The captcha answer of the person (the screen of stage 7 hands it over here). */
-        suspend fun solveCaptcha(answer: String): Boolean = bypassLock.withLock { bypass.solveCaptcha(answer) }.also { if (it) wakeUp() }
+        suspend fun solveCaptcha(id: Long, answer: String): Boolean = bypassLock.withLock { bypass.solveCaptcha(id, answer) }.also { if (it) wakeUp() }
 
-        suspend fun refuseCaptcha(): Boolean = bypassLock.withLock { bypass.refuseCaptcha().also { publishBypass() } }
+        suspend fun refuseCaptcha(id: Long): Boolean = bypassLock.withLock { bypass.refuseCaptcha(id).also { publishBypass() } }
 
         suspend fun captchaShown(kind: String?) = bypassLock.withLock { bypass.captchaShown(kind) }
 
@@ -1981,7 +1981,7 @@ object TropaWatchdog : CaptchaIpc.Target {
                     economy = economy,
                     wifiAsk = wifiAsk,
                     bypassError = bypass.lastError.takeIf { phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA },
-                    captcha = if (phase == WatchPhase.BYPASS_CAPTCHA) TurnBypass.status().captcha?.let { CaptchaPrompt(it.kind, it.target) } else null,
+                    captcha = if (phase == WatchPhase.BYPASS_CAPTCHA) TurnBypass.status().captcha?.let { CaptchaPrompt(it.kind, it.target, it.id) } else null,
                     bypassRetryAt = bypass.retryAt.takeIf { phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA } ?: 0L,
                     trafficBaseRx = trafficBaseRx,
                     trafficBaseTx = trafficBaseTx,

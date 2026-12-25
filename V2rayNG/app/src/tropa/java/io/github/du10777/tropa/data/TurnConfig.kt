@@ -60,6 +60,14 @@ object TurnConfig {
         return null
     }
 
+    /** The server peer's WireGuard public key of [wireGuard] (the peer at [endpoint], else the first); null when none. */
+    fun peerKey(wireGuard: JsonObject, endpoint: String?): String? {
+        val wanted = endpoint?.trim()?.lowercase()
+        val peers = wireGuard.obj("settings")?.list("peers")?.objects().orEmpty()
+        val peer = peers.firstOrNull { wanted != null && it.str("endpoint")?.trim()?.lowercase() == wanted } ?: peers.firstOrNull()
+        return peer?.str("publicKey")?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
     /**
      * The bypass config: [config] (already patched for the inbounds) with [wireGuard] as
      * `tropa-turn` to `127.0.0.1:[port]`, the white list [domains] and, when [withWlDat], the

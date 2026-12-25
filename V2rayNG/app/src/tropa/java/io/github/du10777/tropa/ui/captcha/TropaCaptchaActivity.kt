@@ -105,12 +105,12 @@ class TropaCaptchaActivity : BaseComponentActivity() {
 
     private fun solve(answer: String) {
         if (answer.isBlank()) return
-        CaptchaIpc.solve(this, answer.trim())
+        CaptchaIpc.solve(this, prompt?.id ?: 0L, answer.trim())
         finish()
     }
 
     private fun refuse() {
-        CaptchaIpc.refuse(this)
+        CaptchaIpc.refuse(this, prompt?.id ?: 0L)
         finish()
     }
 

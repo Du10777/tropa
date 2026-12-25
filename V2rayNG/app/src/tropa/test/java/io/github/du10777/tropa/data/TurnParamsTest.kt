@@ -121,7 +121,8 @@ class TurnParamsTest {
 
     @Test
     fun `the wrapper status carries the captcha of both kinds`() {
-        val redirect = TurnStart.Status.parse("""{"state":"bootstrap","captcha_pending":true,"captcha":{"kind":"redirect","url":"https://id.vk.ru/not_robot_captcha?x=1","step":"okcdn"}}""")
+        val redirect = TurnStart.Status.parse("""{"state":"bootstrap","captcha_pending":true,"captcha":{"id":12,"kind":"redirect","url":"https://id.vk.ru/not_robot_captcha?x=1","step":"okcdn"}}""")
+        assertEquals(12L, redirect.captcha?.id)
         assertTrue(redirect.captchaPending)
         assertEquals("redirect", redirect.captcha?.kind)
         assertEquals("https://id.vk.ru/not_robot_captcha?x=1", redirect.captcha?.target)
@@ -138,6 +139,8 @@ class TurnParamsTest {
     fun `the stand-in captcha goes into the start parameters only with a known kind`() {
         val params = TurnParams.parse(kazan)!!
         assertTrue(TurnStart.json(params, 51820, "/c", "image").contains("\"test_captcha\":\"image\""))
+        assertTrue(TurnStart.json(params, 51820, "/c", peerKey = "S2V5PQ==").contains("\"peer_public_key\":\"S2V5PQ==\""))
+        assertFalse(TurnStart.json(params, 51820, "/c").contains("peer_public_key"))
         assertTrue(TurnStart.json(params, 51820, "/c", "redirect").contains("\"test_captcha\":\"redirect\""))
         assertFalse(TurnStart.json(params, 51820, "/c", "bogus").contains("test_captcha"))
         assertFalse(TurnStart.json(params, 51820, "/c").contains("test_captcha"))

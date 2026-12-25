@@ -54,8 +54,9 @@ class BypassMachine(
         fun stopTurn()
         fun status(): TurnStart.Status
         fun networkChanged()
-        fun solveCaptcha(answer: String): Boolean
-        fun refuseCaptcha(): Boolean
+        /** The answer to the captcha [id] (the wrapper refuses one for a captcha gone meanwhile). */
+        fun solveCaptcha(id: Long, answer: String): Boolean
+        fun refuseCaptcha(id: Long): Boolean
 
         /** A check of the bypass outbound through the tunnel. */
         suspend fun probeTunnel(): Boolean
@@ -274,18 +275,18 @@ class BypassMachine(
     }
 
     /** The person's answer (the captcha screen of stage 7): the wrapper retries the step with it. */
-    fun solveCaptcha(answer: String): Boolean {
+    fun solveCaptcha(id: Long, answer: String): Boolean {
         if (phase != Phase.CAPTCHA) return false
-        val ok = port.solveCaptcha(answer)
+        val ok = port.solveCaptcha(id, answer)
         port.log("captcha", ok, if (ok) "solved: answered by the person" else "solved: the answer did not go to the wrapper")
         if (ok) begin()
         return ok
     }
 
     /** The person refused the captcha: the wrapper tries a new guest later, the automatic retries stay. */
-    fun refuseCaptcha(): Boolean {
+    fun refuseCaptcha(id: Long): Boolean {
         if (phase != Phase.CAPTCHA) return false
-        val ok = port.refuseCaptcha()
+        val ok = port.refuseCaptcha(id)
         port.log("captcha", ok, if (ok) "refused by the person" else "refused: the refusal did not go to the wrapper")
         return ok
     }

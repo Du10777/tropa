@@ -22,11 +22,11 @@ class CaptchaIpcTest {
         override fun captchaShown(kind: String?) {
             calls += "shown $kind"
         }
-        override fun solveCaptcha(answer: String) {
-            calls += "solve $answer"
+        override fun solveCaptcha(id: Long, answer: String) {
+            calls += "solve $id $answer"
         }
-        override fun refuseCaptcha() {
-            calls += "refuse"
+        override fun refuseCaptcha(id: Long) {
+            calls += "refuse $id"
         }
     }
 
@@ -36,9 +36,9 @@ class CaptchaIpcTest {
     fun `the screen's events reach the watchdog side`() {
         val target = Recorder()
         CaptchaIpc.handle(CaptchaIpc.intent(context, CaptchaIpc.SHOWN, kind = "image"), target)
-        CaptchaIpc.handle(CaptchaIpc.intent(context, CaptchaIpc.SOLVED, answer = " 12345 "), target)
-        CaptchaIpc.handle(CaptchaIpc.intent(context, CaptchaIpc.REFUSED), target)
-        assertEquals(listOf("shown image", "solve 12345", "refuse"), target.calls)
+        CaptchaIpc.handle(CaptchaIpc.intent(context, CaptchaIpc.SOLVED, answer = " 12345 ", id = 3L), target)
+        CaptchaIpc.handle(CaptchaIpc.intent(context, CaptchaIpc.REFUSED, id = 4L), target)
+        assertEquals(listOf("shown image", "solve 3 12345", "refuse 4"), target.calls)
     }
 
     @Test

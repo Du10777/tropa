@@ -40,9 +40,10 @@ class BypassMachineTest {
         override fun networkChanged() {
             calls += "networkChanged"
         }
-        override fun solveCaptcha(answer: String) = true.also { this.answer = answer }
+        var answerId = -1L
+        override fun solveCaptcha(id: Long, answer: String) = true.also { this.answer = answer; answerId = id }
         var refused = 0
-        override fun refuseCaptcha() = true.also { refused++ }
+        override fun refuseCaptcha(id: Long) = true.also { refused++ }
         var tunnelProbes = 0
         override suspend fun probeTunnel() = tunnelOk.also { tunnelProbes++ }
         override suspend fun probeUsual(): String? {
@@ -182,12 +183,13 @@ class BypassMachineTest {
 
     @Test
     fun `the person's captcha answer goes to the wrapper and the start goes on`() {
-        assertFalse(m.solveCaptcha("x"))
+        assertFalse(m.solveCaptcha(7, "x"))
         m.enter("wifi:home")
         port.status = TurnStart.Status("bootstrap", null, 0, true)
         step()
-        assertTrue(m.solveCaptcha("token"))
+        assertTrue(m.solveCaptcha(7, "token"))
         assertEquals("token", port.answer)
+        assertEquals(7L, port.answerId)
         assertEquals(BypassMachine.Phase.STARTING, m.phase)
         port.status = up()
         step()
@@ -196,18 +198,18 @@ class BypassMachineTest {
 
     @Test
     fun `the person's refusal goes to the wrapper, the captcha retries stay, the log names shown and refused`() {
-        assertFalse(m.refuseCaptcha())
+        assertFalse(m.refuseCaptcha(7))
         m.enter("wifi:home")
         port.status = TurnStart.Status("bootstrap", null, 0, true)
         step()
         m.captchaShown("redirect")
-        assertTrue(m.refuseCaptcha())
+        assertTrue(m.refuseCaptcha(7))
         assertEquals(1, port.refused)
         assertEquals(BypassMachine.Phase.CAPTCHA, m.phase)
         assertTrue(m.retryAt > 0)
         assertTrue(port.logs.any { it == "captcha shown (redirect)" })
         assertTrue(port.logs.any { it.startsWith("captcha refused") })
-        assertTrue(m.solveCaptcha("token-value"))
+        assertTrue(m.solveCaptcha(7, "token-value"))
         assertTrue(port.logs.any { it.startsWith("captcha solved") })
         assertFalse(port.logs.any { it.contains("token-value") })
     }

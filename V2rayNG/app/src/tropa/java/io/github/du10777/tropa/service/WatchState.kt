@@ -133,7 +133,7 @@ data class WatchState(
 }
 
 /** What the captcha screen opens: kind `redirect` (a page) or `image` (a picture to read). */
-data class CaptchaPrompt(val kind: String, val url: String?)
+data class CaptchaPrompt(val kind: String, val url: String?, val id: Long = 0L)
 
 /**
  * Hands the watchdog state from the VPN service process to the UI: stored in the multi-process

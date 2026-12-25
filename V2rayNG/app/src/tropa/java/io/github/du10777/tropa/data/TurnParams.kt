@@ -152,7 +152,7 @@ data class TurnParams(
 /** Start parameters of the `tropa_turn` wrapper (`Libv2ray.tropaTurnStart`); `reorder_ms` is left to its default. */
 object TurnStart {
     /** [testCaptcha] (`redirect` | `image`): the wrapper's stand-in captcha, debug builds only (TurnBypass.testCaptcha). */
-    fun json(params: TurnParams, port: Int, cacheDir: String, testCaptcha: String? = null): String = JsonObject().apply {
+    fun json(params: TurnParams, port: Int, cacheDir: String, testCaptcha: String? = null, peerKey: String? = null): String = JsonObject().apply {
         addProperty("server", params.server)
         addProperty("mode", params.mode)
         addProperty("conns", params.conns)
@@ -160,6 +160,7 @@ object TurnStart {
         addProperty("cache_dir", cacheDir)
         if (params.udp) addProperty("udp", true)
         if (testCaptcha in Captcha.KINDS) addProperty("test_captcha", testCaptcha)
+        peerKey?.let { addProperty("peer_public_key", it) }
     }.toString()
 
     /**
@@ -167,7 +168,7 @@ object TurnStart {
      * `success_token` of `captchaNotRobot.check`), `image` — a picture ([image]), the answer is its text.
      * The URL may carry a session token: never into the log.
      */
-    data class Captcha(val kind: String, val url: String?, val image: String?, val step: String?) {
+    data class Captcha(val kind: String, val url: String?, val image: String?, val step: String?, val id: Long = 0L) {
         /** What the screen opens: the page or the picture. */
         val target: String? get() = if (kind == REDIRECT) url else image
 
@@ -185,7 +186,8 @@ object TurnStart {
                 fun str(key: String) = obj.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotEmpty() }
                 fun link(key: String) = str(key)?.takeIf { allowedUrl(it, allowLoopbackHttp) }
                 val kind = str("kind")?.takeIf { it in KINDS } ?: return null
-                return Captcha(kind, link("url"), link("image"), str("step")).takeIf { it.target != null }
+                val id = obj.get("id")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong ?: 0L
+                return Captcha(kind, link("url"), link("image"), str("step"), id).takeIf { it.target != null }
             }
 
             /**

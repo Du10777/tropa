@@ -69,12 +69,12 @@ object TurnBypass {
     }
 
     /** The person's captcha answer (the screen of stage 7): a token (redirect) or the text (image). */
-    fun solveCaptcha(answer: String): Boolean =
-        runCatching { Libv2ray.tropaTurnSolveCaptcha(answer) }.onFailure { LogUtil.e(TAG, "captcha answer failed", it) }.isSuccess
+    fun solveCaptcha(id: Long, answer: String): Boolean =
+        runCatching { Libv2ray.tropaTurnSolveCaptcha(id, answer) }.onFailure { LogUtil.e(TAG, "captcha answer failed", it) }.isSuccess
 
     /** The person refused the captcha: the step fails as a captcha, the wrapper tries a new guest later. */
-    fun refuseCaptcha(): Boolean =
-        runCatching { Libv2ray.tropaTurnRefuseCaptcha() }.onFailure { LogUtil.e(TAG, "captcha refusal failed", it) }.isSuccess
+    fun refuseCaptcha(id: Long): Boolean =
+        runCatching { Libv2ray.tropaTurnRefuseCaptcha(id) }.onFailure { LogUtil.e(TAG, "captcha refusal failed", it) }.isSuccess
 
     /**
      * Test bench (debug builds only, TropaServiceEventsReceiver.ACTION_TEST_CAPTCHA): the next
@@ -132,7 +132,13 @@ object TurnBypass {
     private fun start(params: TurnParams, port: Int): String? = runCatching {
         // Debug builds: the wrapper's own log (link, creds, TURN, bootstrap) into logcat, tag TropaTurn.
         if (com.v2ray.ang.BuildConfig.DEBUG) Libv2ray.tropaTurnSetLogSink { line -> android.util.Log.i("TropaTurn", line) }
-        Libv2ray.tropaTurnStart(TurnStart.json(params, port, cacheDir().absolutePath, testCaptcha.takeIf { com.v2ray.ang.BuildConfig.DEBUG }))
+        Libv2ray.tropaTurnStart(
+            TurnStart.json(
+                params, port, cacheDir().absolutePath, testCaptcha.takeIf { com.v2ray.ang.BuildConfig.DEBUG },
+                // The bridge takes a new Xray address only with a WireGuard handshake made for this key (review 29a п. 3).
+                peerKey = wireGuard(params)?.let { TurnConfig.peerKey(it, params.wg) },
+            ),
+        )
     }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
 
     fun stopTurn() {

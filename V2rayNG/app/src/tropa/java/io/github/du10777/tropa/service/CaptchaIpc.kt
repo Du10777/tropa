@@ -14,6 +14,7 @@ object CaptchaIpc {
     const val EXTRA_EVENT = "event"
     const val EXTRA_ANSWER = "answer"
     const val EXTRA_KIND = "kind"
+    const val EXTRA_ID = "id"
     const val SHOWN = "shown"
     const val SOLVED = "solved"
     const val REFUSED = "refused"
@@ -21,33 +22,35 @@ object CaptchaIpc {
     /** The watchdog's side: what the screen asks of the bypass machine. */
     interface Target {
         fun captchaShown(kind: String?)
-        fun solveCaptcha(answer: String)
-        fun refuseCaptcha()
+        /** [id]: the wrapper's number of the captcha the screen showed. */
+        fun solveCaptcha(id: Long, answer: String)
+        fun refuseCaptcha(id: Long)
     }
 
     // The receiver is addressed by its component, as the Wi-Fi answer of TropaNotifier is: its
     // manifest intent-filter has no CAPTCHA action, so a package-only broadcast never reached
     // `:daemon` (stand, task 26: neither "shown" nor "solved" arrived; Robolectric did not catch it).
-    fun intent(context: Context, event: String, answer: String? = null, kind: String? = null): Intent =
+    fun intent(context: Context, event: String, answer: String? = null, kind: String? = null, id: Long? = null): Intent =
         Intent(ACTION).setClassName(context, TropaServiceEventsReceiver::class.java.name).apply {
             putExtra(EXTRA_EVENT, event)
             answer?.let { putExtra(EXTRA_ANSWER, it) }
             kind?.let { putExtra(EXTRA_KIND, it) }
+            id?.let { putExtra(EXTRA_ID, it) }
         }
 
     fun shown(context: Context, kind: String?) = context.sendBroadcast(intent(context, SHOWN, kind = kind))
 
-    fun solve(context: Context, answer: String) = context.sendBroadcast(intent(context, SOLVED, answer = answer))
+    fun solve(context: Context, id: Long, answer: String) = context.sendBroadcast(intent(context, SOLVED, answer = answer, id = id))
 
-    fun refuse(context: Context) = context.sendBroadcast(intent(context, REFUSED))
+    fun refuse(context: Context, id: Long) = context.sendBroadcast(intent(context, REFUSED, id = id))
 
     /** The receiver's side; an empty answer is not sent on. */
     fun handle(intent: Intent, target: Target) {
         if (intent.action != ACTION) return
         when (intent.getStringExtra(EXTRA_EVENT)) {
             SHOWN -> target.captchaShown(intent.getStringExtra(EXTRA_KIND))
-            SOLVED -> intent.getStringExtra(EXTRA_ANSWER)?.trim()?.takeIf { it.isNotEmpty() }?.let(target::solveCaptcha)
-            REFUSED -> target.refuseCaptcha()
+            SOLVED -> intent.getStringExtra(EXTRA_ANSWER)?.trim()?.takeIf { it.isNotEmpty() }?.let { target.solveCaptcha(intent.getLongExtra(EXTRA_ID, 0L), it) }
+            REFUSED -> target.refuseCaptcha(intent.getLongExtra(EXTRA_ID, 0L))
         }
     }
 }
