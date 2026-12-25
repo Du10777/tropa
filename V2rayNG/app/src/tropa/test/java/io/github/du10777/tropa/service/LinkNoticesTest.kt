@@ -83,7 +83,8 @@ class LinkNoticesTest {
     fun `settings row by the server header and the flag`() {
         assertEquals(TurnBypassRow.ON, turnBypassRow(supported = true, enabled = true))
         assertEquals(TurnBypassRow.OFF, turnBypassRow(supported = true, enabled = false))
-        assertNull(turnBypassRow(supported = false, enabled = true))
+        assertEquals(TurnBypassRow.UNSUPPORTED, turnBypassRow(supported = false, enabled = true))
+        assertNull(turnBypassRow(supported = false, enabled = true, showUnsupported = false))
         assertEquals(TurnBypassRow.UNSUPPORTED, turnBypassRow(supported = false, enabled = true, showUnsupported = true))
     }
 }

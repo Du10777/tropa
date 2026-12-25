@@ -4,11 +4,10 @@ package io.github.du10777.tropa.ui.settings
 enum class TurnBypassRow { ON, OFF, UNSUPPORTED }
 
 /**
- * The open question to the owner (design §8 п. 3): the server of the connection did not send
- * Tropa-Turn — hide the row (false) or show it inactive with "the server does not support it" (true).
- * Hidden until the owner answers.
+ * The server of the connection did not send Tropa-Turn: the row is shown inactive with
+ * "the server does not support it" (owner's answer 25.12.2026 to question 6, variant b).
  */
-const val SHOW_BYPASS_ROW_WITHOUT_SERVER = false
+const val SHOW_BYPASS_ROW_WITHOUT_SERVER = true
 
 /** The row for the settings, null = not shown. */
 fun turnBypassRow(supported: Boolean, enabled: Boolean, showUnsupported: Boolean = SHOW_BYPASS_ROW_WITHOUT_SERVER): TurnBypassRow? = when {
