@@ -179,9 +179,15 @@ object Diagnosis {
     fun verdict(probes: Map<Resource, Probe>, gateway: Boolean?, captive: Boolean = false): Verdict {
         fun available(group: Group) = probes.any { (resource, probe) -> resource.group == group && probe.reach == Reach.AVAILABLE }
         val markers = probes.count { (resource, probe) -> resource.group == Group.WHITELIST && probe.verified }
+        // A server without TLS (Reality, plain) is AVAILABLE on a TCP connect alone. Under a white list
+        // some networks let the handshake through and cut the data (review 29b п. 8): such a server does
+        // not outweigh the strict white-list picture (nothing foreign, the markers verified). The
+        // diagnosis runs only after the servers failed through their own protocol anyway.
+        val serverData = probes.any { (resource, probe) -> resource.group == Group.SERVER && probe.reach == Reach.AVAILABLE && probe.web == true }
+        val strictWhitelist = !available(Group.FOREIGN) && !available(Group.CONTROL) && markers >= STRICT_MARKERS
         return when {
             captive -> Verdict.NO_INTERNET
-            available(Group.SERVER) -> Verdict.SERVERS_REACHABLE
+            available(Group.SERVER) && (serverData || !strictWhitelist) -> Verdict.SERVERS_REACHABLE
             available(Group.FOREIGN) || available(Group.CONTROL) -> Verdict.SERVERS_BLOCKED
             markers >= STRICT_MARKERS -> Verdict.WHITELIST
             markers > 0 || available(Group.DIRECT) -> Verdict.WHITELIST_WEAK

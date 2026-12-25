@@ -66,12 +66,18 @@ object TurnWhitelist {
     /** Whether a download of a version that failed at [lastFailAt] may be tried again at [now]. */
     fun retryDue(lastFailAt: Long?, now: Long): Boolean = lastFailAt == null || now - lastFailAt >= RETRY_AFTER_MS || now < lastFailAt
 
-    /** Whether the server's [server] version is worth downloading over the list in use ([current]). */
+    /**
+     * Whether the server's [server] version is worth downloading over the list in use ([current]):
+     * only a newer one (review 29b п. 6). Two connections whose servers announce different versions
+     * would otherwise swap the list on every update, an older one replacing a newer. Versions of one
+     * day are ordered by their tail, so they do not swap either.
+     */
     fun shouldDownload(server: String?, current: String?, builtIn: String?): Boolean {
         val date = dateOf(server) ?: return false
-        if (server == current) return false
-        val base = dateOf(builtIn) ?: return true
-        return date >= base
+        val base = dateOf(builtIn)
+        if (base != null && date < base) return false
+        val now = dateOf(current) ?: return true
+        return date > now || (date == now && server!!.trim() > current!!.trim())
     }
 
     /**
@@ -213,8 +219,15 @@ object TurnWhitelist {
         val datUrl = fileUrl(subscriptionUrl, TurnConfig.WL_DAT) ?: return false
         val domainsUrl = fileUrl(subscriptionUrl, DOMAINS) ?: return false
         val problem = try {
-            val client = client(viaTunnel)
-            val dat = download(client, datUrl, MAX_DAT_BYTES)
+            var client = client(viaTunnel)
+            val dat = try {
+                download(client, datUrl, MAX_DAT_BYTES)
+            } catch (e: java.net.ConnectException) {
+                // Nobody listens on the internal proxy (the VPN is off, the bypass flag outlived it): directly.
+                if (!viaTunnel) throw e
+                client = client(false)
+                download(client, datUrl, MAX_DAT_BYTES)
+            }
             val domainsText = download(client, domainsUrl, MAX_DOMAINS_BYTES).toString(Charsets.UTF_8)
             val subnets = checkDat(dat)
             val domains = parseDomains(domainsText)

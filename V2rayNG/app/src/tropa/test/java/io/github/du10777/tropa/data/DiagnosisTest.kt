@@ -45,6 +45,20 @@ class DiagnosisTest {
     }
 
     @Test
+    fun `a server answering on TCP only does not hide a strict white list`() {
+        val reality = Resource(Group.SERVER, "203.0.113.5", 443, null, anyCertificate = true)
+        val mail = Resource(Group.WHITELIST, "mail.ru", 443, "https://mail.ru")
+        val tcpOnly = Probe(ping = false, port = true, web = null)
+        // Nothing foreign, two markers verified: the handshake that went through is not a working server.
+        assertEquals(Verdict.WHITELIST, Diagnosis.verdict(mapOf(reality to tcpOnly, ya to up, mail to up, google to down), null))
+        // A TLS server whose front page answered is data through: servers reachable.
+        assertEquals(Verdict.SERVERS_REACHABLE, Diagnosis.verdict(mapOf(server to up, reality to tcpOnly, ya to up, mail to up, google to down), null))
+        // Without the strict picture the TCP answer still counts as before.
+        assertEquals(Verdict.SERVERS_REACHABLE, Diagnosis.verdict(mapOf(reality to tcpOnly, ya to up, google to down), null))
+        assertEquals(Verdict.SERVERS_REACHABLE, Diagnosis.verdict(mapOf(reality to tcpOnly, ya to up, mail to up, google to up), null))
+    }
+
+    @Test
     fun `the summary counts each group`() {
         val result = Diagnosis.Result(Verdict.WHITELIST_WEAK, mapOf(server to limited, ya to up, google to down), gateway = null)
         assertEquals("servers 0/1 (limited 1), white list 1/1, foreign 0/1", result.summary())

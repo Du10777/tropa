@@ -492,8 +492,10 @@ class BypassMachineTest {
         m.networkChanged(online = false, network = "none")
         advance(BypassMachine.OFFLINE_STOP_MS)
         assertEquals(BypassMachine.Outcome.Offline, step())
-        assertTrue(port.calls.contains("stopTurn"))
+        // Review 29b п. 1: Xray must leave the bypass config too, not only the wrapper stop.
+        assertTrue(port.calls.contains("exit keep=false"))
         assertEquals(BypassMachine.Phase.NONE, m.phase)
+        assertNull(store.saved)
     }
 
     @Test

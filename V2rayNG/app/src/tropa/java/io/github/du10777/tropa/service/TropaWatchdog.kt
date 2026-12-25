@@ -65,6 +65,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet6Address
 import java.text.SimpleDateFormat
@@ -350,6 +352,10 @@ object TropaWatchdog : CaptchaIpc.Target {
         scope = null
         session = null
         TurnBypass.SavedStore.save(null)
+        // Review 29b п. 2: the wrapper lives in this process's Go runtime, apart from the core, and the
+        // bypass flag would keep the UI's updates on the dead internal proxy: both go with the VPN.
+        // Off the caller's thread: the wrapper's stop blocks.
+        Thread({ TurnBypass.reset() }, "tropa-turn-reset").start()
         unregisterSignals(app)
         WatchStateStore.clear(app)
         TropaNotifier.cancel(app)
@@ -565,6 +571,12 @@ object TropaWatchdog : CaptchaIpc.Target {
         /** The white-list bypass phases (design §3): the machine and what it asks of the session. */
         private val bypass = BypassMachine(BypassPort(), TurnBypass.SavedStore)
 
+        /**
+         * The machine is not thread-safe: the bypass loop and the captcha screen's events (launched
+         * apart, see [TropaWatchdog.solveCaptcha]) take turns through this lock (review 29b п. 4).
+         */
+        private val bypassLock = Mutex()
+
         private inner class BypassPort : BypassMachine.Port {
             override fun enabled() = TurnBypass.enabled
             override fun params() = TurnBypass.params()
@@ -603,8 +615,9 @@ object TropaWatchdog : CaptchaIpc.Target {
         private suspend fun runBypass(resume: Boolean = false) {
             val key = networkKey()
             networkChanged.set(false)
-            var outcome = if (resume) bypass.resume(key) else bypass.enter(key)
-            publishBypass()
+            var outcome = bypassLock.withLock {
+                (if (resume) bypass.resume(key) else bypass.enter(key)).also { publishBypass() }
+            }
             while (currentCoroutineContext().isActive) {
                 when (val current = outcome) {
                     is BypassMachine.Outcome.Stay -> waitForWake(current.waitMs)
@@ -621,12 +634,12 @@ object TropaWatchdog : CaptchaIpc.Target {
                     }
                 }
                 refreshSettings()
-                if (networkChanged.getAndSet(false)) {
-                    val now = networkKey()
-                    bypass.networkChanged(online = now != "none", network = now)
+                val changed = networkChanged.getAndSet(false)
+                val now = if (changed) networkKey() else ""
+                outcome = bypassLock.withLock {
+                    if (changed) bypass.networkChanged(online = now != "none", network = now)
+                    bypass.step(screenOn).also { publishBypass() }
                 }
-                outcome = bypass.step(screenOn)
-                publishBypass()
             }
         }
 
@@ -648,11 +661,11 @@ object TropaWatchdog : CaptchaIpc.Target {
         }
 
         /** The captcha answer of the person (the screen of stage 7 hands it over here). */
-        fun solveCaptcha(answer: String): Boolean = bypass.solveCaptcha(answer).also { if (it) wakeUp() }
+        suspend fun solveCaptcha(answer: String): Boolean = bypassLock.withLock { bypass.solveCaptcha(answer) }.also { if (it) wakeUp() }
 
-        fun refuseCaptcha(): Boolean = bypass.refuseCaptcha().also { publishBypass() }
+        suspend fun refuseCaptcha(): Boolean = bypassLock.withLock { bypass.refuseCaptcha().also { publishBypass() } }
 
-        fun captchaShown(kind: String?) = bypass.captchaShown(kind)
+        suspend fun captchaShown(kind: String?) = bypassLock.withLock { bypass.captchaShown(kind) }
 
         suspend fun run() {
             record(ProbeEvent(System.currentTimeMillis(), "start", "", null, "", ok = true))

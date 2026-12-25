@@ -32,7 +32,7 @@ class BypassMachine(
         /** The switch went off: the usual config is back, the wrapper stopped. */
         object Disabled : Outcome()
 
-        /** The phone's network stayed down: the wrapper stopped (its cache keeps the next start cheap). */
+        /** The phone's network stayed down: the usual config is back, the wrapper stopped (its cache keeps the next start cheap). */
         object Offline : Outcome()
     }
 
@@ -173,8 +173,10 @@ class BypassMachine(
         if (!port.enabled()) return disable()
         if (offlineSince > 0) {
             if (now() - offlineSince < OFFLINE_STOP_MS) return Outcome.Stay(STARTING_POLL_MS)
-            port.stopTurn()
-            port.log("fail", false, "network: no network for ${OFFLINE_STOP_MS / 60_000} min, VK TURN stopped")
+            // Xray goes back to the usual config too: the next network may be one without white lists,
+            // and a core left on the bypass config would send everything to the stopped wrapper.
+            port.exit(keepTurn = false)
+            port.log("fail", false, "network: no network for ${OFFLINE_STOP_MS / 60_000} min, VK TURN stopped, Xray on the usual config")
             leave()
             return Outcome.Offline
         }

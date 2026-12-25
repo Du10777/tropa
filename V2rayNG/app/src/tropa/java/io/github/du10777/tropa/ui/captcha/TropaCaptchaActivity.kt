@@ -133,7 +133,7 @@ class TropaCaptchaActivity : BaseComponentActivity() {
         fun current(): CaptchaPrompt? = WatchStateStore.read()
             ?.takeIf { it.phase == WatchPhase.BYPASS_CAPTCHA }
             ?.captcha
-            ?.takeIf { it.kind in TurnStart.Captcha.KINDS && !it.url.isNullOrEmpty() }
+            ?.takeIf { it.kind in TurnStart.Captcha.KINDS && TurnStart.Captcha.allowedUrl(it.url) }
 
         fun open(context: Context) {
             context.startActivity(Intent(context, TropaCaptchaActivity::class.java))
@@ -265,12 +265,16 @@ private fun ColumnScope.ImageCaptcha(url: String, onSolve: (String) -> Unit, onR
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun CaptchaWebView(url: String, onToken: (String) -> Unit, modifier: Modifier) {
+    // A new captcha (another guest in the queue) gets a new WebView: the old page must not answer it.
+    androidx.compose.runtime.key(url) {
     AndroidView(
         modifier = modifier,
         factory = { context ->
             WebView(context).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
                 val main = Handler(Looper.getMainLooper())
                 var done = false
                 addJavascriptInterface(object {
@@ -278,7 +282,8 @@ private fun CaptchaWebView(url: String, onToken: (String) -> Unit, modifier: Mod
                     fun onResponse(requestUrl: String?, body: String?) {
                         val token = CaptchaJs.tokenFrom(requestUrl, body) ?: return
                         main.post {
-                            if (!done) {
+                            // Only the captcha's own site may answer: a page it navigated away to may not.
+                            if (!done && TurnStart.Captcha.sameSite(url, this@apply.url)) {
                                 done = true
                                 onToken(token)
                             }
@@ -286,6 +291,10 @@ private fun CaptchaWebView(url: String, onToken: (String) -> Unit, modifier: Mod
                     }
                 }, CaptchaJs.BRIDGE)
                 webViewClient = object : WebViewClient() {
+                    // https only (review 29a п. 4): no javascript:, intent:, file: or plain http pages.
+                    override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean =
+                        !TurnStart.Captcha.allowedUrl(request.url?.toString())
+
                     override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                         view.evaluateJavascript(CaptchaJs.SCRIPT, null)
                     }
@@ -294,10 +303,11 @@ private fun CaptchaWebView(url: String, onToken: (String) -> Unit, modifier: Mod
                         view.evaluateJavascript(CaptchaJs.SCRIPT, null)
                     }
                 }
-                loadUrl(url)
+                if (TurnStart.Captcha.allowedUrl(url)) loadUrl(url)
             }
         },
     )
+    }
 }
 
 /**

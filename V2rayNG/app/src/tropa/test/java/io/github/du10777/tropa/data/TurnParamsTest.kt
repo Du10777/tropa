@@ -142,4 +142,45 @@ class TurnParamsTest {
         assertFalse(TurnStart.json(params, 51820, "/c", "bogus").contains("test_captcha"))
         assertFalse(TurnStart.json(params, 51820, "/c").contains("test_captcha"))
     }
+
+    @Test
+    fun `the server must be a public address`() {
+        for (server in listOf("127.0.0.1:56020", "10.0.0.5:56020", "192.168.1.1:56020", "172.16.0.1:56020", "169.254.1.1:56020",
+            "100.64.0.1:56020", "0.0.0.0:56020", "[::1]:56020", "[fd00::1]:56020", "[fe80::1]:56020")) {
+            assertNull(TurnParams.parse("""{"server":"$server"}"""), server)
+        }
+        assertEquals("[2a00:1450::1]:56020", TurnParams.parse("""{"server":"[2a00:1450::1]:56020"}""")?.server)
+    }
+
+    @Test
+    fun `the captcha screen opens https only, plain http only to the debug stand-in on 127_0_0_1`() {
+        val release = listOf(
+            "javascript:alert(1)", "intent://x#Intent;end", "file:///sdcard/a.html", "content://x/y", "data:text/html,x",
+            "http://id.vk.ru/not_robot_captcha", "https://", "https:///path", "http://127.0.0.1:1/c.png",
+        )
+        for (url in release) assertFalse(TurnStart.Captcha.allowedUrl(url, allowLoopbackHttp = false), url)
+        assertTrue(TurnStart.Captcha.allowedUrl("https://id.vk.ru/not_robot_captcha?x=1", allowLoopbackHttp = false))
+        assertTrue(TurnStart.Captcha.allowedUrl("http://127.0.0.1:1/c.png", allowLoopbackHttp = true))
+        assertFalse(TurnStart.Captcha.allowedUrl("http://10.0.0.1:1/c.png", allowLoopbackHttp = true))
+        assertFalse(TurnStart.Captcha.allowedUrl("javascript:alert(1)", allowLoopbackHttp = true))
+        // The status drops a captcha whose link is not allowed.
+        val status = """{"state":"bootstrap","captcha_pending":true,"captcha":{"kind":"redirect","url":"javascript:alert(1)"}}"""
+        assertNull(TurnStart.Status.parse(status).captcha)
+        val obj = com.google.gson.JsonParser.parseString("""{"kind":"image","image":"http://127.0.0.1:1/c.png"}""")
+        assertNull(TurnStart.Captcha.parse(obj, allowLoopbackHttp = false))
+        assertEquals("http://127.0.0.1:1/c.png", TurnStart.Captcha.parse(obj, allowLoopbackHttp = true)?.target)
+    }
+
+    @Test
+    fun `the token is taken only from a page of the captcha's site`() {
+        val start = "https://id.vk.ru/not_robot_captcha?x=1"
+        assertTrue(TurnStart.Captcha.sameSite(start, "https://id.vk.ru/after"))
+        assertTrue(TurnStart.Captcha.sameSite(start, "https://vk.ru/x"))
+        assertFalse(TurnStart.Captcha.sameSite(start, "https://evil.example/x"))
+        assertFalse(TurnStart.Captcha.sameSite(start, "https://vk.ru.evil.example/x"))
+        assertFalse(TurnStart.Captcha.sameSite(start, "http://id.vk.ru/x"))
+        assertFalse(TurnStart.Captcha.sameSite(start, null))
+        assertTrue(TurnStart.Captcha.sameSite("http://127.0.0.1:5/p", "http://127.0.0.1:5/q"))
+        assertFalse(TurnStart.Captcha.sameSite("http://127.0.0.1:5/p", "http://127.0.0.2:5/q"))
+    }
 }

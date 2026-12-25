@@ -75,7 +75,7 @@ object ProblemReports {
                 "server" to CheckSettings.server(connectionId),
                 "user" to CheckSettings.user().takeIf { !it.isEmpty },
             ),
-            "state" to state,
+            "state" to state?.forReport(),
             "log" to log,
         )
     }

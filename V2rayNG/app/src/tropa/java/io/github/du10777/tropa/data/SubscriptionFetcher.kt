@@ -60,7 +60,15 @@ object SubscriptionFetcher {
             .header("X-Ver-OS", DeviceInfo.osVersion)
             .header("X-Device-Model", DeviceInfo.model)
             .build()
-        (if (viaTunnel) tunnelClient() ?: client else client).newCall(request).execute().use { response ->
+        val tunnel = if (viaTunnel) tunnelClient() else null
+        val call = try {
+            (tunnel ?: client).newCall(request).execute()
+        } catch (e: java.net.ConnectException) {
+            // Nobody listens on the internal proxy (the VPN is off, the bypass flag outlived it): directly.
+            if (tunnel == null) throw e
+            client.newCall(request).execute()
+        }
+        call.use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val headers = response.headers.names().associate { name ->
                 name.lowercase(Locale.ROOT) to response.headers[name].orEmpty()

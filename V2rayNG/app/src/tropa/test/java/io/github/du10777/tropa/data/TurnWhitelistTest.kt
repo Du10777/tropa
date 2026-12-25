@@ -91,6 +91,20 @@ class TurnWhitelistTest {
     }
 
     @Test
+    fun `two servers with different versions do not swap the list back and forth`() {
+        val builtIn = "20261224-d0e5e4"
+        // Server A has the 26th, server B the 25th: B's update after A's keeps A's newer list.
+        assertTrue(TurnWhitelist.shouldDownload("20261226-aaaaaa", builtIn, builtIn))
+        assertFalse(TurnWhitelist.shouldDownload("20261225-bbbbbb", "20261226-aaaaaa", builtIn))
+        // The same day: one order, so no swapping either.
+        assertTrue(TurnWhitelist.shouldDownload("20261226-bbbbbb", "20261226-aaaaaa", builtIn))
+        assertFalse(TurnWhitelist.shouldDownload("20261226-aaaaaa", "20261226-bbbbbb", builtIn))
+        // No list in use yet: the server's one if not older than the built-in one.
+        assertTrue(TurnWhitelist.shouldDownload("20261225-bbbbbb", null, builtIn))
+        assertFalse(TurnWhitelist.shouldDownload("20261223-bbbbbb", null, builtIn))
+    }
+
+    @Test
     fun `the files are next to the subscription`() {
         assertEquals("https://sub.example.com/abc/wl.dat", TurnWhitelist.fileUrl("https://sub.example.com/abc/demo?x=1#f", "wl.dat"))
         assertEquals("https://sub.example.com:8443/abc/wl-domains.txt", TurnWhitelist.fileUrl("https://sub.example.com:8443/abc/", "wl-domains.txt"))

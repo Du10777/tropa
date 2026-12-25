@@ -3,7 +3,6 @@ package io.github.du10777.tropa.data
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import java.net.InetAddress
 import kotlin.math.roundToInt
 
 /**
@@ -126,10 +125,8 @@ data class TurnParams(
         /** The server must be an IP literal with a port (no DNS lookup is done here). */
         private fun isServer(text: String): Boolean {
             val (host, _) = hostPort(text) ?: return false
-            val literal = if (':' in host) true else Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(host)
-            if (!literal) return false
-            val address = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return false
-            return !address.isAnyLocalAddress && !address.isMulticastAddress
+            // A public IP literal only (review 29b п. 9): no loopback, private, link-local or reserved ranges.
+            return CheckParams.isPublicIp(host)
         }
 
         private fun JsonObject.string(key: String): String? =
@@ -179,12 +176,48 @@ object TurnStart {
             const val IMAGE = "image"
             val KINDS = setOf(REDIRECT, IMAGE)
 
-            fun parse(element: com.google.gson.JsonElement?): Captcha? {
+            /**
+             * [allowLoopbackHttp]: the wrapper's stand-in captcha of debug builds is served on
+             * `http://127.0.0.1:<port>`; release builds take https only.
+             */
+            fun parse(element: com.google.gson.JsonElement?, allowLoopbackHttp: Boolean = com.v2ray.ang.BuildConfig.DEBUG): Captcha? {
                 val obj = element?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
                 fun str(key: String) = obj.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotEmpty() }
+                fun link(key: String) = str(key)?.takeIf { allowedUrl(it, allowLoopbackHttp) }
                 val kind = str("kind")?.takeIf { it in KINDS } ?: return null
-                return Captcha(kind, str("url"), str("image"), str("step")).takeIf { it.target != null }
+                return Captcha(kind, link("url"), link("image"), str("step")).takeIf { it.target != null }
             }
+
+            /**
+             * What the captcha screen may open (review 29a п. 4): https with a host; never `javascript:`,
+             * `intent:`, `file:`, `content:` or plain http (plain http to 127.0.0.1 only with [allowLoopbackHttp]).
+             */
+            fun allowedUrl(url: String?, allowLoopbackHttp: Boolean = com.v2ray.ang.BuildConfig.DEBUG): Boolean {
+                if (url == null || url.length > MAX_URL_LENGTH || url.any { it.isWhitespace() || it.isISOControl() }) return false
+                val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+                val host = uri.host?.lowercase(java.util.Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return false
+                return when (uri.scheme?.lowercase(java.util.Locale.ROOT)) {
+                    "https" -> true
+                    "http" -> allowLoopbackHttp && host == "127.0.0.1"
+                    else -> false
+                }
+            }
+
+            /**
+             * Whether the page now in the captcha WebView ([page]) belongs to the site the captcha
+             * opened ([start]): the same host, or the same last two labels of a name (id.vk.com and
+             * vk.com); the bridge takes a token only from such a page.
+             */
+            fun sameSite(start: String?, page: String?): Boolean {
+                if (!allowedUrl(page, allowLoopbackHttp = true) || !allowedUrl(start, allowLoopbackHttp = true)) return false
+                val a = runCatching { java.net.URI(start).host.lowercase(java.util.Locale.ROOT).trimEnd('.') }.getOrNull() ?: return false
+                val b = runCatching { java.net.URI(page).host.lowercase(java.util.Locale.ROOT).trimEnd('.') }.getOrNull() ?: return false
+                if (a == b) return true
+                fun site(host: String) = host.split('.').takeIf { it.size >= 2 && it.last().any(Char::isLetter) }?.takeLast(2)?.joinToString(".")
+                return site(a) != null && site(a) == site(b)
+            }
+
+            private const val MAX_URL_LENGTH = 8192
         }
     }
 

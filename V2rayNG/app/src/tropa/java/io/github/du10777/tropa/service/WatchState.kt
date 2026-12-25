@@ -127,7 +127,10 @@ data class WatchState(
     val bypassRetryAt: Long = 0L,
     /** The captcha VK asks for, in BYPASS_CAPTCHA (on the device only, never into the log). */
     val captcha: CaptchaPrompt? = null,
-)
+) {
+    /** The state for a problem report sent to the server: the captcha URL (VK's redirect_uri may carry a session token) stays on the device. */
+    fun forReport(): WatchState = if (captcha?.url == null) this else copy(captcha = captcha.copy(url = null))
+}
 
 /** What the captcha screen opens: kind `redirect` (a page) or `image` (a picture to read). */
 data class CaptchaPrompt(val kind: String, val url: String?)

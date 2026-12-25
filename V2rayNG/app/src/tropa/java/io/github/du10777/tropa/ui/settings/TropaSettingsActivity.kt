@@ -59,6 +59,7 @@ import io.github.du10777.tropa.data.LocalProxy
 import io.github.du10777.tropa.data.Roaming
 import io.github.du10777.tropa.ui.log.TropaLogActivity
 import io.github.du10777.tropa.data.TropaPrefs
+import io.github.du10777.tropa.service.TropaServiceEventsReceiver
 import io.github.du10777.tropa.service.TurnBypass
 import io.github.du10777.tropa.service.WatchStateStore
 import io.github.du10777.tropa.ui.common.TropaTopBar
@@ -148,6 +149,8 @@ class TropaSettingsActivity : BaseComponentActivity() {
                         onTurnBypass = { enabled ->
                             TurnBypass.enabled = enabled
                             turnRow = turnBypassRow(TurnBypass.params() != null, enabled)
+                            // Review 29b п. 7: the watchdog leaves (or may enter) the bypass now, not on its next round.
+                            TropaServiceEventsReceiver.wakeWatchdog(this@TropaSettingsActivity)
                         },
                     )
                 }

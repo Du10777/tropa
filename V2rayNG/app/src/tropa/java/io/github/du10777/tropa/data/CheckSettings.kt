@@ -219,7 +219,7 @@ data class CheckParams(
         }
 
         /** An IP literal (parsed without a DNS lookup) outside the private, loopback, link-local and reserved ranges. */
-        private fun isPublicIp(literal: String): Boolean {
+        fun isPublicIp(literal: String): Boolean {
             if (':' !in literal && !Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(literal)) return false
             val address = runCatching { InetAddress.getByName(literal) }.getOrNull() ?: return false
             if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
