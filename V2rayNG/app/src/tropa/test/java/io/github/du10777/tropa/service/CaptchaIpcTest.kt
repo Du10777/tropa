@@ -44,7 +44,9 @@ class CaptchaIpcTest {
     @Test
     fun `the broadcast stays in the package, empty answers and other actions are dropped`() {
         val intent = CaptchaIpc.intent(context, CaptchaIpc.SOLVED, answer = "x")
-        assertEquals(context.packageName, intent.`package`)
+        // By component: the receiver's manifest filter has no CAPTCHA action (stand, task 26).
+        assertEquals(context.packageName, intent.component?.packageName)
+        assertEquals(TropaServiceEventsReceiver::class.java.name, intent.component?.className)
         val target = Recorder()
         CaptchaIpc.handle(CaptchaIpc.intent(context, CaptchaIpc.SOLVED, answer = "  "), target)
         CaptchaIpc.handle(CaptchaIpc.intent(context, CaptchaIpc.SOLVED), target)

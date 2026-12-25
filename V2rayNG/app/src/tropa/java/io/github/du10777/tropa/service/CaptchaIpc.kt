@@ -25,8 +25,11 @@ object CaptchaIpc {
         fun refuseCaptcha()
     }
 
+    // The receiver is addressed by its component, as the Wi-Fi answer of TropaNotifier is: its
+    // manifest intent-filter has no CAPTCHA action, so a package-only broadcast never reached
+    // `:daemon` (stand, task 26: neither "shown" nor "solved" arrived; Robolectric did not catch it).
     fun intent(context: Context, event: String, answer: String? = null, kind: String? = null): Intent =
-        Intent(ACTION).setPackage(context.packageName).apply {
+        Intent(ACTION).setClassName(context, TropaServiceEventsReceiver::class.java.name).apply {
             putExtra(EXTRA_EVENT, event)
             answer?.let { putExtra(EXTRA_ANSWER, it) }
             kind?.let { putExtra(EXTRA_KIND, it) }
