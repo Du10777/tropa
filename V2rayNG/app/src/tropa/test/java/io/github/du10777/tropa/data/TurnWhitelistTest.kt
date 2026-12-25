@@ -105,6 +105,21 @@ class TurnWhitelistTest {
     }
 
     @Test
+    fun `a downloaded pair is taken only when it is the one the version names`() {
+        val dat = byteArrayOf(1, 2, 3)
+        val domains = "vk.com\nya.ru\n".toByteArray()
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(dat + "\n".toByteArray() + domains)
+            .take(3).joinToString("") { "%02x".format(it) }
+        assertTrue(TurnWhitelist.pairMatches("20261224-$hash", dat, domains))
+        assertTrue(TurnWhitelist.pairMatches(" 20261224-${hash.uppercase()} ", dat, domains))
+        // A mixed pair: wl-domains.txt of the next version.
+        assertFalse(TurnWhitelist.pairMatches("20261224-$hash", dat, "vk.com\nya.ru\nmail.ru\n".toByteArray()))
+        assertFalse(TurnWhitelist.pairMatches("20261224-${hash.take(4)}", dat, domains))
+        assertFalse(TurnWhitelist.pairMatches("20261224", dat, domains))
+        assertFalse(TurnWhitelist.pairMatches(null, dat, domains))
+    }
+
+    @Test
     fun `the files are next to the subscription`() {
         assertEquals("https://sub.example.com/abc/wl.dat", TurnWhitelist.fileUrl("https://sub.example.com/abc/demo?x=1#f", "wl.dat"))
         assertEquals("https://sub.example.com:8443/abc/wl-domains.txt", TurnWhitelist.fileUrl("https://sub.example.com:8443/abc/", "wl-domains.txt"))

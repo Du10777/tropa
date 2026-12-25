@@ -81,6 +81,20 @@ object TurnWhitelist {
     }
 
     /**
+     * Whether the downloaded pair is the one [version] names: the server's version is the date plus
+     * the first 6 hex of sha256(`wl.dat` + "\n" + `wl-domains.txt`) (conductor `whitelist.version_of`).
+     * The two files come in two requests, so a list update on the server between them gives a mixed
+     * pair; it is not taken (report 30b п. 10).
+     */
+    fun pairMatches(version: String?, dat: ByteArray, domains: ByteArray): Boolean {
+        val tail = version?.trim()?.substringAfter('-', "")?.lowercase() ?: return false
+        if (tail.isEmpty()) return false
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(dat + byteArrayOf('\n'.code.toByte()) + domains)
+        val hex = digest.joinToString("") { "%02x".format(it) }
+        return hex.startsWith(tail) && tail.length >= 6
+    }
+
+    /**
      * Subnets of the code `WL` in a geoip.dat, checked byte by byte: every CIDR has a 4- or 16-byte
      * address and a prefix within its length. Null when the file is damaged, has no `WL` or fewer
      * than [min] subnets.
@@ -228,10 +242,12 @@ object TurnWhitelist {
                 client = client(false)
                 download(client, datUrl, MAX_DAT_BYTES)
             }
-            val domainsText = download(client, domainsUrl, MAX_DOMAINS_BYTES).toString(Charsets.UTF_8)
+            val domainsBytes = download(client, domainsUrl, MAX_DOMAINS_BYTES)
+            val domainsText = domainsBytes.toString(Charsets.UTF_8)
             val subnets = checkDat(dat)
             val domains = parseDomains(domainsText)
             when {
+                !pairMatches(serverVersion, dat, domainsBytes) -> "the pair does not match version $serverVersion (updated between the requests?)"
                 subnets == null -> "wl.dat is damaged or has fewer than $MIN_SUBNETS subnets"
                 domains == null -> "wl-domains.txt is damaged or has fewer than $MIN_DOMAINS domains"
                 else -> {
