@@ -104,6 +104,8 @@ class BypassMachine(
     private var returnOks = 0
     private var fastReturn = false
     private var offlineSince = 0L
+    /** The last check through the bypass tunnel: its self-test also names the exit for the screens. */
+    private var tunnelCheckedAt = 0L
 
     /** Hysteresis (design §3 п. 5): the last return, how many came back to the bypass soon after it. */
     private var returnedAt = 0L
@@ -191,6 +193,8 @@ class BypassMachine(
         if (status.state == "up" && port.probeTunnel()) {
             phase = Phase.UP
             upSince = now()
+            // The first self-test may fail on a tunnel that has just come up: the next one comes in a minute.
+            tunnelCheckedAt = now() - TUNNEL_CHECK_MS + FIRST_RETURN_SEC * 1000L
             failures = 0
             lastError = null
             port.log("up", true, "data goes through VK calls")
@@ -215,6 +219,11 @@ class BypassMachine(
             downSince = 0L
             turnRestartedAt = 0L
             store.save(Saved(network, now() + RESUME_MS))
+            if (now() - tunnelCheckedAt >= TUNNEL_CHECK_MS) {
+                // design §3 п. 3: an active check through the tunnel now and then; the data flow decides the health.
+                tunnelCheckedAt = now()
+                port.probeTunnel()
+            }
         } else {
             if (downSince == 0L) downSince = now()
             when {
@@ -257,8 +266,9 @@ class BypassMachine(
         }
         phase = Phase.CAPTCHA
         lastError = "captcha"
+        soonReturnCheck()
         retryAt = now() + CAPTCHA_DELAYS_MS[captchaRetries.coerceAtMost(CAPTCHA_DELAYS_MS.lastIndex)]
-        return Outcome.Stay(minOf(retryAt - now(), HOLD_SCREEN_OFF_MS))
+        return Outcome.Stay(minOf(retryAt - now(), untilReturn(), HOLD_SCREEN_OFF_MS))
     }
 
     /** The person's answer (the captcha screen of stage 7): the wrapper retries the step with it. */
@@ -287,13 +297,23 @@ class BypassMachine(
         if (kind == "captcha") return captcha()
         phase = Phase.FAILED
         lastError = kind
+        soonReturnCheck()
         val delays = RETRY_DELAYS_MS[kind] ?: RETRY_DELAYS_MS.getValue("network")
         retryAt = now() + delays[failures.coerceAtMost(delays.lastIndex)]
         failures++
         port.log("fail", false, "$kind: $detail, next try in ${(retryAt - now()) / 1000} s")
         if (nextReturnAt == 0L) nextReturnAt = now() + returnIntervalMs(true)
-        return Outcome.Stay(minOf(retryAt - now(), HOLD_SCREEN_OFF_MS))
+        return Outcome.Stay(minOf(retryAt - now(), untilReturn(), HOLD_SCREEN_OFF_MS))
     }
+
+    /** No data flows from now on: the next return check comes within the short interval. */
+    private fun soonReturnCheck() {
+        val soon = now() + FIRST_RETURN_SEC * 1000L
+        if (nextReturnAt > soon) nextReturnAt = soon
+    }
+
+    /** The wait until the next return check (the captcha and failure waits must not oversleep it). */
+    private fun untilReturn(): Long = (nextReturnAt - now()).coerceAtLeast(1_000L)
 
     /** The return checks (design §3 п. 3–5): usual servers through their outbounds, in every bypass phase. */
     private suspend fun returnCheck(screenOn: Boolean): Outcome? {
@@ -304,10 +324,20 @@ class BypassMachine(
         fastReturn = false
         nextReturnAt = now() + returnIntervalMs(screenOn)
         if (tag == null || returnOks < needed) return null
-        port.exit(keepTurn = true)
-        port.log("return", true, "a usual server answered $returnOks times: back to it, VK TURN kept ${TURN_KEEP_MS / 60_000} min")
+        // The wrapper is kept for a quick re-entry only while it works; one that waits for a captcha
+        // or failed is stopped, and the captcha is cancelled (design §3а: the return wins in every phase).
+        val keepTurn = phase == Phase.UP || phase == Phase.STARTING
+        if (phase == Phase.CAPTCHA) port.log("captcha", true, "cancelled: a usual server answered")
+        port.exit(keepTurn = keepTurn)
+        port.log(
+            "return", true,
+            "a usual server answered $returnOks times: back to it, " +
+                if (keepTurn) "VK TURN kept ${TURN_KEEP_MS / 60_000} min" else "VK TURN stopped (${phase.name.lowercase()})",
+        )
         returnedAt = now()
-        turnStopAt = now() + TURN_KEEP_MS
+        turnStopAt = if (keepTurn) now() + TURN_KEEP_MS else 0L
+        lastError = null
+        captchaRetries = 0
         leave()
         return Outcome.Returned(tag)
     }
@@ -317,6 +347,8 @@ class BypassMachine(
         return when {
             flaps > 0 -> FLAP_RETURN_INTERVAL_MS
             !screenOn -> (params?.screenOffReturnSec ?: SCREEN_OFF_RETURN_SEC) * 1000L
+            // No data flows while the bypass waits for a captcha, a retry or its start: check often.
+            phase != Phase.UP -> FIRST_RETURN_SEC * 1000L
             upSince > 0 && now() - upSince >= FIRST_PERIOD_MS -> (params?.returnIntervalSec ?: LATER_RETURN_SEC) * 1000L
             else -> FIRST_RETURN_SEC * 1000L
         }
@@ -387,6 +419,7 @@ class BypassMachine(
         const val BOOTSTRAP_MS = 120_000L
         const val HOLD_MS = 30_000L
         const val HOLD_SCREEN_OFF_MS = 60_000L
+        const val TUNNEL_CHECK_MS = 5 * 60_000L
         const val TURN_DOWN_MS = 60_000L
         const val TURN_RESTART_MS = 120_000L
         const val FIRST_RETURN_SEC = 60

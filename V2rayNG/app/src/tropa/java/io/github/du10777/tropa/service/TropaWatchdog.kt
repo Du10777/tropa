@@ -1424,7 +1424,10 @@ object TropaWatchdog : CaptchaIpc.Target {
          */
         private suspend fun checkServer(tag: String, bytes: Long = SelfTest.PROBE_BYTES): Check {
             val key = plan.nodes.firstOrNull { it.tag == tag }?.fingerprint?.takeIf { it.isNotEmpty() } ?: tag
-            val check = if (support.state(key) == SelfTestSupport.State.NO) {
+            // The bypass tunnel ends at our own server, which always answers the self-test: a failure on a
+            // tunnel just up ("closed pipe") must not switch it to the classic check, that names no exit.
+            val turn = tag == TurnConfig.TAG
+            val check = if (!turn && support.state(key) == SelfTestSupport.State.NO) {
                 classic(tag, note = null)
             } else {
                 val result = selfTest(tag, bytes)
@@ -1439,7 +1442,7 @@ object TropaWatchdog : CaptchaIpc.Target {
 
                     result.maybeUnsupportedFor(bytes) -> {
                         val fallback = classic(tag, note = "self-test: " + shortError(result.error ?: "no answer"))
-                        if (fallback.ok && support.no(key)) noteMode(tag, selftest = false)
+                        if (fallback.ok && !turn && support.no(key)) noteMode(tag, selftest = false)
                         fallback
                     }
 

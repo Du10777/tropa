@@ -43,7 +43,8 @@ class BypassMachineTest {
         override fun solveCaptcha(answer: String) = true.also { this.answer = answer }
         var refused = 0
         override fun refuseCaptcha() = true.also { refused++ }
-        override suspend fun probeTunnel() = tunnelOk
+        var tunnelProbes = 0
+        override suspend fun probeTunnel() = tunnelOk.also { tunnelProbes++ }
         override suspend fun probeUsual(): String? {
             probes++
             return usual
@@ -235,6 +236,93 @@ class BypassMachineTest {
         advance(1)
         m.idle()
         assertTrue(port.calls.contains("stopTurn"))
+    }
+
+    @Test
+    fun `return from the captcha wait - two checks a minute apart, the captcha cancelled, the wrapper stopped`() {
+        m.enter("wifi:home")
+        port.status = TurnStart.Status("bootstrap", null, 0, true)
+        step()
+        assertEquals(BypassMachine.Phase.CAPTCHA, m.phase)
+        port.usual = "node-1"
+        advance(60_000)
+        assertTrue(step() is BypassMachine.Outcome.Stay)
+        assertEquals(1, port.probes)
+        port.calls.clear()
+        advance(60_000)
+        assertEquals(BypassMachine.Outcome.Returned("node-1"), step())
+        assertEquals(BypassMachine.Phase.NONE, m.phase)
+        assertEquals(listOf("exit keep=false"), port.calls)
+        assertTrue(port.logs.any { it.startsWith("captcha cancelled") })
+        assertTrue(port.logs.last().startsWith("return") && port.logs.last().contains("VK TURN stopped (captcha)"))
+        assertNull(m.lastError)
+        assertEquals(0, m.captchaRetries)
+        assertEquals(0L, m.retryAt)
+        // Nothing is kept: the later rounds stop nothing more.
+        advance(BypassMachine.TURN_KEEP_MS)
+        m.idle()
+        assertEquals(listOf("exit keep=false"), port.calls)
+    }
+
+    @Test
+    fun `a captcha long after the start - the next return check within a minute, the wait does not oversleep it`() {
+        enterUp()
+        // 10 min in the bypass: the checks go at the server's 240 s.
+        repeat(10) {
+            advance(60_000)
+            step()
+        }
+        val before = port.probes
+        // The wrapper loses its connections and comes back asking for a captcha (design §3 п. 6).
+        port.status = TurnStart.Status("bootstrap", null, 0, false)
+        advance(1_000)
+        step()
+        advance(BypassMachine.TURN_DOWN_MS)
+        step()
+        port.status = TurnStart.Status("bootstrap", null, 0, true)
+        advance(BypassMachine.TURN_RESTART_MS)
+        val wait = step()
+        assertEquals(BypassMachine.Phase.CAPTCHA, m.phase)
+        assertTrue(wait is BypassMachine.Outcome.Stay && wait.waitMs <= 60_000, "wait $wait")
+        // The switch-off of the white lists: the usual server answers from now on.
+        port.usual = "node-1"
+        var waited = 0L
+        var outcome: BypassMachine.Outcome = wait
+        while (outcome is BypassMachine.Outcome.Stay && waited < 10 * 60_000L) {
+            advance(outcome.waitMs)
+            waited += outcome.waitMs
+            outcome = step()
+        }
+        assertEquals(BypassMachine.Outcome.Returned("node-1"), outcome)
+        assertTrue(waited <= 2 * 60_000L + 1_000L, "returned after $waited ms")
+        assertTrue(port.probes - before <= 4)
+    }
+
+    @Test
+    fun `a failure wait does not oversleep the return check either`() {
+        m.enter("wifi:home")
+        port.status = TurnStart.Status("error", "server", 0, false)
+        val wait = step()
+        assertEquals(BypassMachine.Phase.FAILED, m.phase)
+        assertTrue(wait is BypassMachine.Outcome.Stay && wait.waitMs <= 60_000, "wait $wait")
+    }
+
+    @Test
+    fun `the tunnel is checked again a minute after up and then every 5 min - its self-test names the exit`() {
+        enterUp()
+        assertEquals(1, port.tunnelProbes)
+        advance(59_000)
+        step()
+        assertEquals(1, port.tunnelProbes)
+        advance(1_000)
+        step()
+        assertEquals(2, port.tunnelProbes)
+        advance(BypassMachine.TUNNEL_CHECK_MS - 1_000)
+        step()
+        assertEquals(2, port.tunnelProbes)
+        advance(1_000)
+        step()
+        assertEquals(3, port.tunnelProbes)
     }
 
     @Test
