@@ -1096,6 +1096,9 @@ object TropaWatchdog : CaptchaIpc.Target {
             var nextDelay = intervalMs()
             while (currentCoroutineContext().isActive && CheckSettings.enabled) {
                 val woken = waitBetweenChecks(nextDelay)
+                // The wrapper kept after a return stops 3 min later (design §3 п. 4): the session stays
+                // in this loop while connected, the top of the run loop (with its idle()) comes only after an outage.
+                bypass.idle()
                 refreshSettings()
                 updateWifi()
                 val cell = cellular()
