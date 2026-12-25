@@ -130,6 +130,8 @@ object TurnBypass {
     }
 
     private fun start(params: TurnParams, port: Int): String? = runCatching {
+        // Debug builds: the wrapper's own log (link, creds, TURN, bootstrap) into logcat, tag TropaTurn.
+        if (com.v2ray.ang.BuildConfig.DEBUG) Libv2ray.tropaTurnSetLogSink { line -> android.util.Log.i("TropaTurn", line) }
         Libv2ray.tropaTurnStart(TurnStart.json(params, port, cacheDir().absolutePath, testCaptcha.takeIf { com.v2ray.ang.BuildConfig.DEBUG }))
     }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
 

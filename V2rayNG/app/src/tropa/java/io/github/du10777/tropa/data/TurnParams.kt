@@ -196,6 +196,8 @@ object TurnStart {
         val captchaPending: Boolean,
         /** The captcha waiting for the person's answer (with [captchaPending]), else null. */
         val captcha: Captcha? = null,
+        /** The wrapper's last error text (links cut out), for the log; null when none. */
+        val error: String? = null,
     ) {
         val running: Boolean get() = state in RUNNING
 
@@ -212,6 +214,8 @@ object TurnStart {
                     activeConns = str("active_conns")?.toIntOrNull() ?: 0,
                     captchaPending = root.get("captcha_pending")?.takeIf { it.isJsonPrimitive }?.asBoolean == true,
                     captcha = Captcha.parse(root.get("captcha")),
+                    error = str("last_error")?.takeIf { it.isNotEmpty() }
+                        ?.replace(Regex("""[a-z]+://\S+"""), "<link>")?.take(200),
                 )
             }
         }

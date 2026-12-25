@@ -198,9 +198,13 @@ class BypassMachine(
             return Outcome.Stay(minOf(HOLD_MS, (nextReturnAt - now()).coerceAtLeast(1_000L)))
         }
         if (status.state == "error" || (status.state == "stopped" && status.errorKind != null)) {
-            return fail(status.errorKind ?: "network", "the wrapper reports an error")
+            return fail(status.errorKind ?: "network", "the wrapper reports an error" + (status.error?.let { ": $it" } ?: ""))
         }
-        if (now() - startedAt >= BOOTSTRAP_MS) return fail(status.errorKind ?: "network", "not up in ${BOOTSTRAP_MS / 1000} s")
+        if (now() - startedAt >= BOOTSTRAP_MS) return fail(
+            status.errorKind ?: "network",
+            "not up in ${BOOTSTRAP_MS / 1000} s (wrapper ${status.state}" +
+                (if (status.state == "up") ", tunnel check failed" else "") + (status.error?.let { ", $it" } ?: "") + ")",
+        )
         return Outcome.Stay(STARTING_POLL_MS)
     }
 
