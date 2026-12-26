@@ -124,7 +124,33 @@ class BypassMachineTest {
     }
 
     @Test
+    fun `a wrapper still in its start is waited for its own verdict and its kind`() {
+        port.status = TurnStart.Status("bootstrap", null, 0, false)
+        m.enter("wifi:home")
+        advance(BypassMachine.BOOTSTRAP_MS)
+        step()
+        assertEquals(BypassMachine.Phase.STARTING, m.phase)
+        port.status = TurnStart.Status("error", "server", 0, false)
+        advance(5_000)
+        step()
+        assertEquals(BypassMachine.Phase.FAILED, m.phase)
+        assertEquals("server", m.lastError)
+    }
+
+    @Test
+    fun `a wrapper silent past its own verdict fails as network`() {
+        port.status = TurnStart.Status("bootstrap", null, 0, false)
+        m.enter("wifi:home")
+        advance(BypassMachine.BOOTSTRAP_MS + BypassMachine.WRAPPER_VERDICT_MS)
+        step()
+        assertEquals(BypassMachine.Phase.FAILED, m.phase)
+        assertEquals("network", m.lastError)
+    }
+
+    @Test
     fun `not up in time fails as network with retries 30 s, 1, 2, 5 min`() {
+        port.status = TurnStart.Status("up", null, 0, false)
+        port.tunnelOk = false
         m.enter("wifi:home")
         advance(BypassMachine.BOOTSTRAP_MS)
         step()

@@ -225,7 +225,11 @@ class BypassMachine(
         if (status.state == "error" || (status.state == "stopped" && status.errorKind != null)) {
             return fail(status.errorKind ?: "network", "the wrapper reports an error" + (status.error?.let { ": $it" } ?: ""))
         }
-        if (now() - startedAt >= BOOTSTRAP_MS) return fail(
+        // While the wrapper is still in its own start it gives the verdict, with the kind
+        // (server, network, ...), at its bootstrap timeout of the same 120 s, counted from a bit
+        // later: it is waited for a little longer instead of calling every such failure network.
+        val limit = if (status.state in WRAPPER_STARTING) BOOTSTRAP_MS + WRAPPER_VERDICT_MS else BOOTSTRAP_MS
+        if (now() - startedAt >= limit) return fail(
             status.errorKind ?: "network",
             "not up in ${BOOTSTRAP_MS / 1000} s (wrapper ${status.state}" +
                 (if (status.state == "up") ", tunnel check failed" else "") + (status.error?.let { ", $it" } ?: "") + ")",
@@ -443,6 +447,9 @@ class BypassMachine(
         const val ERROR_NETWORK = "network"
         const val STARTING_POLL_MS = 3_000L
         const val BOOTSTRAP_MS = 120_000L
+        /** How much longer the wrapper still in its start is waited for its own verdict. */
+        const val WRAPPER_VERDICT_MS = 20_000L
+        private val WRAPPER_STARTING = setOf("starting", "link", "bootstrap")
         const val HOLD_MS = 30_000L
         const val HOLD_SCREEN_OFF_MS = 60_000L
         const val TUNNEL_CHECK_MS = 5 * 60_000L
