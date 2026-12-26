@@ -239,6 +239,7 @@ object TropaWatchdog : CaptchaIpc.Target {
 
     /** The phone's network appeared or went (the bypass tells its wrapper, design §3). */
     private val networkChanged = AtomicBoolean(false)
+    private val underlyingChange = UnderlyingChange()
 
     @Volatile
     private var screenOn = true
@@ -297,6 +298,12 @@ object TropaWatchdog : CaptchaIpc.Target {
      * The physical network under the VPN. Android may report the VPN itself as the default network
      * even to the app it excludes, so then the best other network with internet is taken.
      */
+    /** The key of the network under the VPN for [underlyingChange]: its id, "none" when there is none. */
+    private fun underlyingKey(app: Context): String {
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return "none"
+        return runCatching { underlyingNetwork(cm)?.toString() }.getOrNull() ?: "none"
+    }
+
     @Suppress("DEPRECATION")
     private fun underlyingNetwork(cm: ConnectivityManager): Network? {
         val active = cm.activeNetwork
@@ -416,19 +423,30 @@ object TropaWatchdog : CaptchaIpc.Target {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 logNetwork(app)
+                underlyingChange.update(underlyingKey(app))
                 networkChanged.set(true)
                 wakeUp()
             }
 
             override fun onLost(network: Network) {
                 logNetwork(app)
+                underlyingChange.update(underlyingKey(app))
                 networkChanged.set(true)
                 wakeUp()
             }
 
-            // A VPN default network changes its capabilities when the network under it changes.
-            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) = logNetwork(app)
+            // A VPN default network outlives the network under it: losing that network or a new one
+            // comes only as a change of the VPN's capabilities, so the bypass must hear of it here too.
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                logNetwork(app)
+                if (underlyingChange.update(underlyingKey(app))) {
+                    networkChanged.set(true)
+                    wakeUp()
+                }
+            }
         }
+        underlyingChange.reset()
+        underlyingChange.update(underlyingKey(app))
         runCatching { app.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(callback) }
             .onSuccess { networkCallback = callback }
         signalsRegistered = true
