@@ -405,6 +405,61 @@ class BypassMachineTest {
         assertEquals(probes + 3, port.probes)
     }
 
+    /** Enters, returns after two good checks and comes back soon: the flap hysteresis is on. */
+    private fun flapReentry() {
+        enterUp()
+        port.usual = "node-1"
+        advance(60_000); step()
+        advance(60_000); step()
+        assertEquals(BypassMachine.Phase.NONE, m.phase)
+        advance(5 * 60_000L)
+        assertTrue(m.quickReentryDue())
+        port.usual = null
+        m.enter("wifi:home")
+        assertTrue(port.logs.last().contains("died again"))
+    }
+
+    @Test
+    fun `flapping - in the captcha wait the return is the usual one, 2 checks a minute apart`() {
+        flapReentry()
+        port.status = TurnStart.Status("bootstrap", null, 0, true)
+        step()
+        assertEquals(BypassMachine.Phase.CAPTCHA, m.phase)
+        val probes = port.probes
+        port.usual = "node-1"
+        advance(60_000)
+        assertTrue(step() is BypassMachine.Outcome.Stay)
+        assertEquals(probes + 1, port.probes)
+        advance(60_000)
+        assertEquals(BypassMachine.Outcome.Returned("node-1"), step())
+        assertEquals(probes + 2, port.probes)
+        assertTrue(port.logs.last().contains("VK TURN stopped (captcha)"))
+    }
+
+    @Test
+    fun `flapping - a failure wait and the start return after 2 checks a minute apart too`() {
+        flapReentry()
+        // Start: the wrapper is not up yet.
+        port.status = TurnStart.Status("starting", null, 0, false)
+        port.usual = "node-1"
+        advance(60_000)
+        assertTrue(step() is BypassMachine.Outcome.Stay)
+        assertEquals(BypassMachine.Phase.STARTING, m.phase)
+        advance(60_000)
+        assertEquals(BypassMachine.Outcome.Returned("node-1"), step())
+        // Failure wait: the wrapper reports an error.
+        advance(60_000)
+        port.usual = null
+        m.enter("wifi:home")
+        port.status = TurnStart.Status("error", null, 0, false)
+        step()
+        assertEquals(BypassMachine.Phase.FAILED, m.phase)
+        port.usual = "node-1"
+        advance(60_000); step()
+        advance(60_000)
+        assertEquals(BypassMachine.Outcome.Returned("node-1"), step())
+    }
+
     @Test
     fun `calm for 30 min after the return resets the hysteresis`() {
         enterUp()

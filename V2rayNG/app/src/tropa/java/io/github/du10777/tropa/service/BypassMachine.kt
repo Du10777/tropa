@@ -323,7 +323,10 @@ class BypassMachine(
         if (now() < nextReturnAt) return null
         val tag = port.probeUsual()
         returnOks = if (tag != null) returnOks + 1 else 0
-        val needed = if (fastReturn) 1 else if (flaps > 0) FLAP_RETURN_CHECKS else RETURN_CHECKS
+        // The flap hysteresis (design §3 п. 5) guards a working bypass only: in the phases without data
+        // (start, captcha, retry wait) the return is the usual one (§3 п. 4), 2 checks a minute apart.
+        val flapGuard = flaps > 0 && phase == Phase.UP
+        val needed = if (fastReturn) 1 else if (flapGuard) FLAP_RETURN_CHECKS else RETURN_CHECKS
         fastReturn = false
         nextReturnAt = now() + returnIntervalMs(screenOn)
         if (tag == null || returnOks < needed) return null
@@ -348,7 +351,7 @@ class BypassMachine(
     private fun returnIntervalMs(screenOn: Boolean): Long {
         val params = port.params()
         return when {
-            flaps > 0 -> FLAP_RETURN_INTERVAL_MS
+            flaps > 0 && phase == Phase.UP -> FLAP_RETURN_INTERVAL_MS
             !screenOn -> (params?.screenOffReturnSec ?: SCREEN_OFF_RETURN_SEC) * 1000L
             // No data flows while the bypass waits for a captcha, a retry or its start: check often.
             phase != Phase.UP -> FIRST_RETURN_SEC * 1000L
