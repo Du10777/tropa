@@ -125,9 +125,14 @@ class BypassMachine(
     fun refusal(vkSilent: Boolean): String? =
         ERROR_NETWORK.takeIf { !active && vkSilent && port.enabled() && port.params() != null }
 
-    /** All usual servers died again soon after a return: back to the bypass without a new diagnosis. */
-    fun quickReentryDue(): Boolean =
-        !active && returnedAt > 0 && now() - returnedAt < FLAP_WINDOW_MS && port.enabled() && port.params() != null
+    /**
+     * All usual servers died again soon after a return: back to the bypass without a new diagnosis.
+     * [failedRounds] — the connect rounds failed since the return: one is not enough, the first check
+     * right after Xray takes the usual config again may time out on a cold connection (stand 33б:
+     * straight back into the bypass 5 s after a good return, then 3 checks every 15 min to leave it).
+     */
+    fun quickReentryDue(failedRounds: Int = QUICK_REENTRY_ROUNDS): Boolean =
+        failedRounds >= QUICK_REENTRY_ROUNDS && !active && returnedAt > 0 && now() - returnedAt < FLAP_WINDOW_MS && port.enabled() && port.params() != null
 
     /** The service restarted while the bypass was on in the same network not long ago. */
     fun resumeDue(network: String): Boolean {
@@ -451,6 +456,7 @@ class BypassMachine(
         const val FLAP_RETURN_CHECKS = 3
         const val FLAP_RETURN_INTERVAL_MS = 15 * 60_000L
         const val FLAP_WINDOW_MS = 10 * 60_000L
+        const val QUICK_REENTRY_ROUNDS = 2
         const val CALM_MS = 30 * 60_000L
         const val TURN_KEEP_MS = 3 * 60_000L
         const val OFFLINE_STOP_MS = 2 * 60_000L

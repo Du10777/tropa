@@ -416,6 +416,20 @@ class BypassMachineTest {
         assertEquals(probes + 3, port.probes)
     }
 
+    @Test
+    fun `flapping - one failed round right after the return is not yet dead again`() {
+        enterUp()
+        port.usual = "node-1"
+        advance(60_000); step()
+        advance(60_000); step()
+        assertEquals(BypassMachine.Phase.NONE, m.phase)
+        advance(5_000)
+        assertFalse(m.quickReentryDue(1))
+        assertTrue(m.quickReentryDue(2))
+        advance(BypassMachine.FLAP_WINDOW_MS)
+        assertFalse(m.quickReentryDue(2))
+    }
+
     /** Enters, returns after two good checks and comes back soon: the flap hysteresis is on. */
     private fun flapReentry() {
         enterUp()

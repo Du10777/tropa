@@ -739,7 +739,7 @@ object TropaWatchdog : CaptchaIpc.Target {
                 }
                 attempt++
                 // All usual servers died again soon after a return from the bypass: straight back (design §3 п. 5).
-                if (bypass.quickReentryDue()) {
+                if (bypass.quickReentryDue(attempt)) {
                     runBypass()
                     attempt = 0
                     continue
