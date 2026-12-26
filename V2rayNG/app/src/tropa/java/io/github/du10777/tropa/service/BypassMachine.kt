@@ -196,6 +196,11 @@ class BypassMachine(
         if (status.state == "up" && port.probeTunnel()) {
             phase = Phase.UP
             upSince = now()
+            if (flaps > 0) {
+                // The flap hysteresis starts with the working bypass: the checks of the start do not count.
+                nextReturnAt = maxOf(nextReturnAt, now() + FLAP_RETURN_INTERVAL_MS)
+                returnOks = 0
+            }
             // The first self-test may fail on a tunnel that has just come up: the next one comes in a minute.
             tunnelCheckedAt = now() - TUNNEL_CHECK_MS + FIRST_RETURN_SEC * 1000L
             failures = 0
