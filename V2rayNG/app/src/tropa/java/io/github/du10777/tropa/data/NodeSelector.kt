@@ -15,6 +15,10 @@ package io.github.du10777.tropa.data
  * samples bounded both by their count ([maxSamples]) and by their age ([windowMs], a week), so
  * recent measurements decide and a server idle for a week starts fresh. The clock is injected so
  * the window is testable.
+ *
+ * The tunnel of the TURN bypass ([TurnConfig.TAG]) is checked through the same history (its
+ * exit is shown), but it is never a choice of the usual switching: it carries traffic only while
+ * the bypass is on, and the wrapper kept for 3 min after a return must not look like a faster server.
  */
 class NodeSelector(
     private var failThreshold: Int = CheckSettings.DEFAULTS.failThreshold,
@@ -24,6 +28,7 @@ class NodeSelector(
     private val maxSamples: Int = 16,
     private val windowMs: Long = 7 * 24 * 60 * 60 * 1000L,
     private val now: () -> Long = { System.currentTimeMillis() },
+    private val notChoices: Set<String> = setOf(TurnConfig.TAG),
 ) {
     /** New thresholds (the check parameters may change while connected); what is known about the servers stays. */
     @Synchronized
@@ -222,9 +227,12 @@ class NodeSelector(
         stats.getOrPut(tag) { Stats() }.record(ok, latencyMs, fetchMs)
     }
 
+    /** The servers the usual switching may choose from (without the bypass tunnel). */
+    private fun choices(): Map<String, Stats> = stats.filterKeys { it !in notChoices }
+
     /** Compared by fetch time only when every server with measurements was measured by the self-test. */
     private fun byFetch(): Boolean {
-        val modes = stats.values.mapNotNull { it.measuredByFetch() }
+        val modes = choices().values.mapNotNull { it.measuredByFetch() }
         return modes.isNotEmpty() && modes.all { it }
     }
 
@@ -242,7 +250,7 @@ class NodeSelector(
     @Synchronized
     fun bestAlive(except: String? = null): String? {
         val fetch = byFetch()
-        return stats.filter { (tag, s) -> tag != except && s.alive }
+        return choices().filter { (tag, s) -> tag != except && s.alive }
             .minWithOrNull(
                 compareBy<Map.Entry<String, Stats>> { rank(it.value, fetch) ?: Long.MAX_VALUE }
                     .thenByDescending { it.value.reliability() },
@@ -258,7 +266,7 @@ class NodeSelector(
         val fetch = byFetch()
         val activeMedian = stats[active]?.let { rank(it, fetch) } ?: return Decision.Keep
         var winner: String? = null
-        stats.forEach { (tag, s) ->
+        choices().forEach { (tag, s) ->
             if (tag == active) return@forEach
             val median = rank(s, fetch)
             // New connections do not move to a server that fails noticeably more often, however fast.

@@ -12,6 +12,7 @@ import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import io.github.du10777.tropa.service.ProbeEvent
+import io.github.du10777.tropa.service.TurnBypass
 import java.net.URI
 
 /** One Tropa connection: an upstream subscription group with its server profiles. */
@@ -204,6 +205,7 @@ object Connections {
         MmkvManager.encodeSubscription(id, item)
         saveHeaders(id, fetched.headers)
         TropaPrefs.setSubscriptionHash(id, bodyHash(fetched.body))
+        updateDirectList(id, item.url)
         return AddResult.Added(id)
     }
 
@@ -237,7 +239,8 @@ object Connections {
         val item = MmkvManager.decodeSubscription(id) ?: return Refresh.FAILED
         if (item.url.isEmpty()) return Refresh.FAILED
         val fetched = try {
-            SubscriptionFetcher.fetch(item.url)
+            // In the TURN bypass the server is reachable only through the tunnel (VK call TURN).
+            SubscriptionFetcher.fetch(item.url, viaTunnel = TurnBypass.active)
         } catch (e: Exception) {
             LogUtil.e(TAG, "Failed to refresh subscription", e)
             return Refresh.FAILED
@@ -251,6 +254,7 @@ object Connections {
         fetched.headers["profile-update-interval"]?.let { item.updateInterval = updateIntervalMinutes(it) }
         MmkvManager.encodeSubscription(id, item)
         saveHeaders(id, fetched.headers)
+        updateDirectList(id, item.url)
         return if (same) Refresh.UNCHANGED else Refresh.UPDATED
     }
 
@@ -265,6 +269,36 @@ object Connections {
         TropaPrefs.setLinks(id, headers["support-url"], headers["profile-web-page-url"])
         saveServerChecks(id, headers["tropa-checks"])
         saveServerDns(id, headers[TunnelDns.HEADER])
+        saveServerTurn(id, headers[TurnBypass.HEADER])
+    }
+
+    /**
+     * The TURN bypass (`Tropa-Turn`): stored per connection for the bypass controller. Only a
+     * good answer gets here, so a failed download (the usual thing in a limited network) keeps what
+     * was stored; an answer without the header erases it. A change goes into the log, without secrets.
+     */
+    private fun saveServerTurn(id: String, header: String?) {
+        val (value, changed) = TurnParams.next(fetched = true, header = header, stored = TropaPrefs.serverTurn(id))
+        if (!changed) return
+        TropaPrefs.setServerTurn(id, value)
+        val turn = TurnParams.fromJson(value)
+        ConnectionLog.append(
+            AngApplication.application,
+            ProbeEvent(
+                System.currentTimeMillis(), "turn", MmkvManager.decodeSubscription(id)?.remarks.orEmpty(), null, "",
+                ok = turn != null || header.isNullOrBlank(),
+                detail = turn?.let { "the server offers the TURN bypass: ${it.describe()}" }
+                    ?: if (header.isNullOrBlank()) "the server offers no TURN bypass" else "unusable Tropa-Turn header",
+            ),
+        )
+    }
+
+    /** A newer direct list of the server (its version is in `Tropa-Turn`) is downloaded next to the subscription. */
+    private fun updateDirectList(id: String, url: String) {
+        val turn = TurnParams.fromJson(TropaPrefs.serverTurn(id)) ?: return
+        runCatching {
+            TurnDirectList.updateIfNeeded(turn.list, url, MmkvManager.decodeSubscription(id)?.remarks.orEmpty(), viaTunnel = TurnBypass.active)
+        }.onFailure { LogUtil.e(TAG, "Direct list update failed", it) }
     }
 
     /** DNS through the tunnel (`Tropa-Dns`): the next core start takes it; a change goes into the log. */
@@ -314,6 +348,7 @@ object Connections {
         TropaPrefs.setLinks(id, null, null)
         TropaPrefs.setServerChecks(id, null)
         TropaPrefs.setServerDns(id, null)
+        TropaPrefs.setServerTurn(id, null)
         if (TropaPrefs.activeConnectionId == id) {
             TropaPrefs.activeConnectionId = list().firstOrNull()?.id
         }

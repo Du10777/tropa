@@ -39,6 +39,25 @@ object NotificationManager {
     private var speedNotificationJob: Job? = null
     private var mNotificationManager: NotificationManager? = null
 
+    // FORK: a Tropa status line above the speed text (the TURN bypass, design §6).
+    @Volatile
+    private var statusLine: String? = null
+    private var speedText: String? = null
+
+    /** FORK: sets or clears the Tropa status line of the VPN notification. */
+    fun setStatusLine(line: String?) {
+        if (line == statusLine) return
+        statusLine = line
+        val builder = mBuilder ?: return
+        val text = withStatusLine(speedText)
+        builder.setStyle(text?.let { NotificationCompat.BigTextStyle().bigText(it) })
+        builder.setContentText(text)
+        getNotificationManager()?.notify(NOTIFICATION_ID, builder.build())
+    }
+
+    private fun withStatusLine(text: String?): String? =
+        listOfNotNull(statusLine, text?.takeIf { it.isNotEmpty() }).joinToString("\n").ifEmpty { null }
+
     /**
      * Starts the speed notification.
      * @param currentConfig The current profile configuration.
@@ -99,6 +118,8 @@ object NotificationManager {
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setContentIntent(contentPendingIntent)
+            // FORK: the Tropa status line survives a new notification.
+            .setContentText(withStatusLine(null))
             .addAction(
                 R.drawable.ic_delete_24dp,
                 service.getString(R.string.notification_action_stop_v2ray),
@@ -134,6 +155,9 @@ object NotificationManager {
         service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
 
         mBuilder = null
+        // FORK: the Tropa status line ends with the VPN.
+        statusLine = null
+        speedText = null
         speedNotificationJob?.cancel()
         speedNotificationJob = null
         mNotificationManager = null
@@ -186,8 +210,11 @@ object NotificationManager {
             } else {
                 mBuilder?.setSmallIcon(R.drawable.ic_stat_direct)
             }
-            mBuilder?.setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
-            mBuilder?.setContentText(contentText)
+            // FORK: the Tropa status line goes first.
+            speedText = contentText
+            val text = withStatusLine(contentText)
+            mBuilder?.setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            mBuilder?.setContentText(text)
             getNotificationManager()?.notify(NOTIFICATION_ID, mBuilder?.build())
         }
     }

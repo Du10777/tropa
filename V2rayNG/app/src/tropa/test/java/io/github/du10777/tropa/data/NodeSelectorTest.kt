@@ -161,6 +161,26 @@ class NodeSelectorTest {
     }
 
     @Test
+    fun `the bypass tunnel kept after a return is never chosen as faster or as a fallback`() {
+        val s = selector()
+        // The bypass checked its tunnel through the same history: fast and alive (stand 32e: "switch tropa-turn faster").
+        repeat(3) { s.record(TurnConfig.TAG, true, 50, 60) }
+        s.record("a", true, 400)
+        repeat(5) { assertEquals(NodeSelector.Decision.Keep, s.evaluate("a")) }
+        assertEquals("a", s.bestAlive())
+        // The active server dies: the fallback is another usual server, never the tunnel.
+        s.record("b", true, 300)
+        repeat(5) { s.record("a", false, null) }
+        assertEquals(NodeSelector.Decision.SwitchTo("b", NodeSelector.Reason.ACTIVE_DEAD), s.evaluate("a"))
+        s.record("b", false, null)
+        // No usual server left alive: all dead (the bypass decides about the tunnel), not a switch to it.
+        assertNull(s.bestAlive(except = "a"))
+        assertEquals(NodeSelector.Decision.AllDead, s.evaluate("a"))
+        // Its exit is still known for the screen while the bypass is on.
+        assertTrue(s.stats(TurnConfig.TAG) != null)
+    }
+
+    @Test
     fun `small gains do not cause switching`() {
         val s = selector()
         s.record("a", true, 100)

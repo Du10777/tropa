@@ -85,6 +85,7 @@ import io.github.du10777.tropa.data.Connection
 import io.github.du10777.tropa.data.ProfileDetails
 import io.github.du10777.tropa.service.CoreState
 import io.github.du10777.tropa.service.TropaWatchdog
+import io.github.du10777.tropa.service.CaptchaNotice
 import io.github.du10777.tropa.service.WatchPhase
 import io.github.du10777.tropa.service.WatchState
 import io.github.du10777.tropa.ui.common.ActionRow
@@ -117,6 +118,8 @@ class MainActions(
     val onOpenUrl: (String) -> Unit = {},
     /** Roaming stopped the traffic: ask again whether to go on. */
     val onRoaming: () -> Unit = {},
+    /** VK asks for a captcha: open the captcha screen ("Подтвердить" in the blue card, CaptchaNotice). */
+    val onCaptcha: () -> Unit = {},
 )
 
 /**
@@ -231,7 +234,7 @@ private fun ConnectionContent(state: MainUiState, actions: MainActions) {
     state.announce?.let { AnnounceBanner(it, actions.onDismissAnnounce) }
     if (state.clipOffer != null) ClipboardBanner(actions)
     val online = state.core == CoreState.Running &&
-        state.watch?.phase.let { it == WatchPhase.CONNECTED || it == WatchPhase.CHECKS_OFF || it == WatchPhase.PAUSED }
+        state.watch?.phase.let { it == WatchPhase.CONNECTED || it == WatchPhase.CHECKS_OFF || it == WatchPhase.PAUSED || it == WatchPhase.BYPASS }
     if (online) {
         OnlineStats(state.watch?.connectedAt?.takeIf { it > 0 } ?: state.connectedSince, state.watch)
         TrafficCard(state.watch)
@@ -239,6 +242,7 @@ private fun ConnectionContent(state: MainUiState, actions: MainActions) {
     val roaming = state.core == CoreState.Running && state.watch?.phase == WatchPhase.ROAMING
     StatusBlock(
         state,
+        onCaptcha = actions.onCaptcha,
         onClick = when {
             roaming -> actions.onRoaming
             state.active != null -> actions.onShowDetails
@@ -343,7 +347,7 @@ private fun rememberNow(): Long {
 }
 
 /** What the status block shows: colours, title and hint. */
-private enum class StatusLook { IDLE, PROGRESS, GOOD, BAD }
+private enum class StatusLook { IDLE, PROGRESS, GOOD, BAD, BYPASS }
 
 /** The VPN is on, but no channel works yet: Tropa keeps trying (no server answers or no internet). */
 private fun reconnecting(state: MainUiState): Boolean =
@@ -354,9 +358,13 @@ private fun statusLook(state: MainUiState): StatusLook = when (state.core) {
     CoreState.Failed -> StatusLook.BAD
     CoreState.Stopped, CoreState.Unknown -> StatusLook.IDLE
     CoreState.Running -> when (state.watch?.phase) {
-        null, WatchPhase.CHECKING -> StatusLook.PROGRESS
+        null, WatchPhase.CHECKING, WatchPhase.BYPASS_STARTING -> StatusLook.PROGRESS
         WatchPhase.CONNECTED, WatchPhase.CHECKS_OFF, WatchPhase.PAUSED -> StatusLook.GOOD
-        WatchPhase.NO_SERVER, WatchPhase.NO_INTERNET, WatchPhase.ROAMING -> StatusLook.BAD
+        // Data through VK calls: its own blue status, the switch is blue too (owner, question 3).
+        WatchPhase.BYPASS -> StatusLook.BYPASS
+        // VK asks for a captcha (stage 7): the blue card of the bypass with "Подтвердить" (CaptchaNotice).
+        WatchPhase.BYPASS_CAPTCHA -> StatusLook.BYPASS
+        WatchPhase.NO_SERVER, WatchPhase.NO_INTERNET, WatchPhase.ROAMING, WatchPhase.BYPASS_FAILED -> StatusLook.BAD
     }
 }
 
@@ -365,6 +373,7 @@ private fun accentOf(look: StatusLook): Color = when (look) {
     StatusLook.PROGRESS -> TropaColors.Checking
     StatusLook.GOOD -> TropaColors.Connected
     StatusLook.BAD -> TropaColors.Problem
+    StatusLook.BYPASS -> TropaColors.Info
 }
 
 private fun containerOf(look: StatusLook): Color = when (look) {
@@ -372,10 +381,24 @@ private fun containerOf(look: StatusLook): Color = when (look) {
     StatusLook.PROGRESS -> TropaColors.CheckingContainer
     StatusLook.GOOD -> TropaColors.ConnectedContainer
     StatusLook.BAD -> TropaColors.ProblemContainer
+    StatusLook.BYPASS -> TropaColors.InfoContainer
 }
 
+/** Why the bypass did not come up, by the wrapper's error kind (WatchState.bypassError). */
 @Composable
-private fun StatusBlock(state: MainUiState, onClick: (() -> Unit)? = null) {
+private fun bypassReason(kind: String?): String = stringResource(
+    when (kind) {
+        "network" -> R.string.tropa_bypass_error_network
+        "server" -> R.string.tropa_bypass_error_server
+        "quota" -> R.string.tropa_bypass_error_quota
+        "link" -> R.string.tropa_bypass_error_link
+        "port" -> R.string.tropa_bypass_error_port
+        else -> R.string.tropa_bypass_error_other
+    },
+)
+
+@Composable
+private fun StatusBlock(state: MainUiState, onCaptcha: () -> Unit = {}, onClick: (() -> Unit)? = null) {
     val look = statusLook(state)
     val accent = accentOf(look)
     val watch = state.watch
@@ -416,13 +439,18 @@ private fun StatusBlock(state: MainUiState, onClick: (() -> Unit)? = null) {
                 val wait = ((watch.nextRetryAt - now) / 1000).coerceAtLeast(0).toInt()
                 // What the diagnosis found tells the person more than "no connection".
                 val (titleRes, hintRes) = when (watch.diagnosis) {
-                    "WHITELIST" -> R.string.tropa_status_whitelist to R.string.tropa_status_whitelist_hint
+                    "LIMITED", "LIMITED_WEAK" -> R.string.tropa_status_limited to R.string.tropa_status_limited_hint
                     "SERVERS_BLOCKED" -> R.string.tropa_status_blocked to R.string.tropa_status_blocked_hint
                     "SERVERS_REACHABLE" -> R.string.tropa_status_reachable to R.string.tropa_status_reachable_hint
                     else -> R.string.tropa_status_no_server to R.string.tropa_status_no_server_hint
                 }
                 title = stringResource(titleRes)
-                hint = stringResource(hintRes, watch.attempt, wait)
+                // The bypass did not start (VK silent): the limited-network title with the reason, as in BYPASS_FAILED (design §4).
+                hint = if (watch.bypassError != null && titleRes == R.string.tropa_status_limited) {
+                    stringResource(R.string.tropa_status_bypass_failed_hint, bypassReason(watch.bypassError), wait)
+                } else {
+                    stringResource(hintRes, watch.attempt, wait)
+                }
             }
 
             WatchPhase.NO_INTERNET -> {
@@ -443,6 +471,33 @@ private fun StatusBlock(state: MainUiState, onClick: (() -> Unit)? = null) {
             WatchPhase.PAUSED -> {
                 title = stringResource(R.string.tropa_status_connected)
                 hint = stringResource(if (watch.pause == TropaWatchdog.PAUSE_ROAMING) R.string.tropa_status_paused_roaming else R.string.tropa_status_paused_weak)
+            }
+
+            // The TURN bypass (design §6).
+            WatchPhase.BYPASS_STARTING -> {
+                title = stringResource(R.string.tropa_status_connecting)
+                hint = stringResource(R.string.tropa_status_bypass_starting_hint)
+            }
+
+            WatchPhase.BYPASS -> {
+                title = stringResource(R.string.tropa_status_bypass)
+                hint = stringResource(R.string.tropa_status_bypass_hint)
+            }
+
+            WatchPhase.BYPASS_FAILED -> {
+                val wait = ((watch.bypassRetryAt - now) / 1000).coerceAtLeast(0).toInt()
+                title = stringResource(R.string.tropa_status_limited)
+                hint = stringResource(R.string.tropa_status_bypass_failed_hint, bypassReason(watch.bypassError), wait)
+            }
+
+            // VK asks for a captcha: the button or the notification leads to the captcha screen (CaptchaNotice).
+            WatchPhase.BYPASS_CAPTCHA -> {
+                val wait = ((watch.bypassRetryAt - now) / 1000).coerceAtLeast(0).toInt()
+                title = stringResource(R.string.tropa_status_captcha)
+                hint = stringResource(
+                    if (CaptchaNotice.button()) R.string.tropa_status_captcha_hint else R.string.tropa_status_captcha_hint_notify,
+                    wait,
+                )
             }
 
             WatchPhase.ROAMING -> {
@@ -487,6 +542,23 @@ private fun StatusBlock(state: MainUiState, onClick: (() -> Unit)? = null) {
                     Spacer(Modifier.height(6.dp))
                     RouteLine(stringResource(R.string.tropa_route_entry), entry)
                     RouteLine(stringResource(R.string.tropa_route_exit), watch.activeExit ?: stringResource(R.string.tropa_route_unknown))
+                }
+                // The bypass: in through VK calls to the bypass server, out through its exit.
+                if (state.core == CoreState.Running && watch?.phase == WatchPhase.BYPASS) {
+                    Spacer(Modifier.height(6.dp))
+                    RouteLine(
+                        stringResource(R.string.tropa_route_entry),
+                        stringResource(R.string.tropa_bypass_entry, watch.activeName ?: stringResource(R.string.tropa_route_unknown)),
+                    )
+                    RouteLine(stringResource(R.string.tropa_route_exit), watch.activeExit ?: stringResource(R.string.tropa_route_unknown))
+                }
+                // VK asks for a captcha: "Подтвердить" opens the captcha screen (the notice mode allows the button).
+                if (state.core == CoreState.Running && watch?.phase == WatchPhase.BYPASS_CAPTCHA && CaptchaNotice.button()) {
+                    Spacer(Modifier.height(10.dp))
+                    androidx.compose.material3.Button(
+                        onClick = onCaptcha,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = TropaColors.Info),
+                    ) { Text(stringResource(R.string.tropa_captcha_confirm)) }
                 }
             }
         }

@@ -358,8 +358,8 @@
     <string name="tropa_status_no_network_hint">Waiting for the network to come back</string>
     <string name="tropa_status_offline">No internet connection</string>
     <string name="tropa_status_offline_hint">The network is there, but the internet does not answer. Waiting for it</string>
-    <string name="tropa_status_whitelist">You are in a white-list zone</string>
-    <string name="tropa_status_whitelist_hint">Only allowed sites open. Reconnecting… attempt %1$d, next in %2$d s</string>
+    <string name="tropa_status_limited">You are in a white-list zone</string>
+    <string name="tropa_status_limited_hint">Only allowed sites open. Reconnecting… attempt %1$d, next in %2$d s</string>
     <string name="tropa_status_blocked">The servers are blocked</string>
     <string name="tropa_status_blocked_hint">The internet works, but none of the servers can be reached. Ask your administrator for a new link. Attempt %1$d, next in %2$d s</string>
     <string name="tropa_status_reachable">Servers reachable, connecting…</string>
@@ -371,7 +371,7 @@
     <string name="tropa_log_unreachable">Server directly</string>
     <string name="tropa_diag_no_network">no network</string>
     <string name="tropa_diag_no_internet">no internet</string>
-    <string name="tropa_diag_whitelist">white lists</string>
+    <string name="tropa_diag_limited">white lists</string>
     <string name="tropa_diag_servers_blocked">servers blocked</string>
     <string name="tropa_diag_servers_reachable">servers reachable</string>
     <string name="tropa_checks_upload_hint">The download speed check is usually enough. Turn this on if the sending speed matters too (video calls, uploading files). Doubles the test traffic.</string>
@@ -437,4 +437,35 @@
     <string name="tropa_checks_saved_clamped">Saved. Values outside their limits were moved to them</string>
     <string name="tropa_energy_slider_percent">Battery</string>
     <string name="tropa_energy_slider_hours">Time</string>
+    <!-- Bypass through VK calls (design §6) -->
+    <string name="tropa_bypass_title">White-list bypass</string>
+    <string name="tropa_bypass_hint">If the usual servers are closed by white lists, the connection goes through VK calls. Slower.</string>
+    <string name="tropa_bypass_unsupported">The server of this connection does not support it</string>
+    <string name="tropa_status_bypass">White-list bypass</string>
+    <string name="tropa_status_bypass_hint">connection through VK calls, speed is limited</string>
+    <string name="tropa_status_bypass_starting_hint">white lists — connecting through VK calls</string>
+    <string name="tropa_status_bypass_failed_hint">%1$s · next attempt in %2$d s</string>
+    <string name="tropa_bypass_entry">VK calls → %1$s</string>
+    <string name="tropa_bypass_error_network">VK is unreachable</string>
+    <string name="tropa_bypass_error_server">the bypass server does not answer</string>
+    <string name="tropa_bypass_error_quota">VK limits the calls, waiting</string>
+    <string name="tropa_bypass_error_link">could not create a VK call</string>
+    <string name="tropa_bypass_error_port">local port is busy, restarting</string>
+    <string name="tropa_bypass_error_other">the bypass did not come up</string>
+    <string name="tropa_notify_bypass_line">Through VK calls — white lists, speed is limited</string>
+    <string name="tropa_captcha_title">VK confirmation</string>
+    <string name="tropa_captcha_redirect_hint">VK asks you to confirm you are not a robot. Pass the check below and the white-list bypass turns on.</string>
+    <string name="tropa_captcha_image_hint">VK asks you to type the characters from the picture. Then the white-list bypass turns on.</string>
+    <string name="tropa_captcha_image_field">Characters from the picture</string>
+    <string name="tropa_captcha_image_failed">The picture did not load</string>
+    <string name="tropa_captcha_send">Send</string>
+    <string name="tropa_captcha_refuse">Not now</string>
+    <string name="tropa_captcha_none">No confirmation is needed any more.</string>
+    <string name="tropa_captcha_close">Close</string>
+    <string name="tropa_captcha_confirm">Confirm</string>
+    <string name="tropa_captcha_notify_title">VK asks for a confirmation</string>
+    <string name="tropa_captcha_notify_text">Tap to pass the check and turn the white-list bypass on</string>
+    <string name="tropa_status_captcha">VK asks for a confirmation</string>
+    <string name="tropa_status_captcha_hint">Pass the check and the bypass turns on. Otherwise next attempt in %1$d s</string>
+    <string name="tropa_status_captcha_hint_notify">Tap the notification «VK asks for a confirmation». Otherwise next attempt in %1$d s</string>
 </resources>

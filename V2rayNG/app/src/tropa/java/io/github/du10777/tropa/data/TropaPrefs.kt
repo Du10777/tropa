@@ -23,6 +23,7 @@ object TropaPrefs {
     private const val SUBSCRIPTION_HASH = "tropa_subscription_hash_"
     private const val SERVER_CHECKS = "tropa_server_checks_"
     private const val SERVER_DNS = "tropa_server_dns_"
+    private const val SERVER_TURN = "tropa_server_turn_"
 
     var localeInitialized: Boolean
         get() = MmkvManager.decodeSettingsBool(LOCALE_INITIALIZED, false)
@@ -105,6 +106,13 @@ object TropaPrefs {
 
     fun setServerDns(connectionId: String, value: String?) {
         MmkvManager.encodeSettings(SERVER_DNS + connectionId, value.orEmpty())
+    }
+
+    /** The TURN bypass a connection's server announced (`Tropa-Turn`, [TurnParams] JSON), null without it. */
+    fun serverTurn(connectionId: String): String? = MmkvManager.decodeSettingsString(SERVER_TURN + connectionId)?.takeIf { it.isNotEmpty() }
+
+    fun setServerTurn(connectionId: String, value: String?) {
+        MmkvManager.encodeSettings(SERVER_TURN + connectionId, value.orEmpty())
     }
 
     /** `Announce` subscription header (already decoded): a message from the server to its users. */

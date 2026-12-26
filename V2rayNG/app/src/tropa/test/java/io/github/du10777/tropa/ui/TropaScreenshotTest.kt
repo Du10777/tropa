@@ -20,8 +20,14 @@ import io.github.du10777.tropa.ui.main.MainActions
 import io.github.du10777.tropa.ui.main.MainUiState
 import io.github.du10777.tropa.ui.main.TropaMainScreen
 import io.github.du10777.tropa.ui.theme.TropaTheme
+import io.github.du10777.tropa.ui.common.TropaTopBar
+import io.github.du10777.tropa.ui.settings.SettingsValues
+import io.github.du10777.tropa.ui.settings.TropaSettingsList
+import io.github.du10777.tropa.ui.settings.TurnBypassRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.asImageBitmap
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -172,4 +178,104 @@ class TropaScreenshotTest {
     fun addSheet() = shot("6_add_sheet") {
         TropaMainScreen(loaded(CoreState.Stopped), showAddSheet = true, actions = noop)
     }
+
+    private fun bypassWatch(phase: WatchPhase, error: String? = null) = watch(phase).copy(
+        activeName = "Казань",
+        activeExit = "Польша",
+        bypassError = error,
+        bypassRetryAt = if (error != null) System.currentTimeMillis() + 30_000 else 0L,
+    )
+
+    @Test
+    fun bypass() = shot("9a_bypass") {
+        TropaMainScreen(loaded(CoreState.Running, watch = bypassWatch(WatchPhase.BYPASS)), showAddSheet = false, actions = noop)
+    }
+
+    @Test
+    fun bypassStarting() = shot("9b_bypass_starting") {
+        TropaMainScreen(loaded(CoreState.Running, watch = bypassWatch(WatchPhase.BYPASS_STARTING)), showAddSheet = false, actions = noop)
+    }
+
+    @Test
+    fun bypassFailed() = shot("9c_bypass_failed") {
+        TropaMainScreen(loaded(CoreState.Running, watch = bypassWatch(WatchPhase.BYPASS_FAILED, error = "network")), showAddSheet = false, actions = noop)
+    }
+
+    @Test
+    fun bypassCaptcha() = shot("11a_bypass_captcha") {
+        TropaMainScreen(
+            loaded(CoreState.Running, watch = bypassWatch(WatchPhase.BYPASS_CAPTCHA, error = "captcha").copy(
+                captcha = io.github.du10777.tropa.service.CaptchaPrompt("redirect", "https://id.vk.ru/not_robot_captcha"),
+            )),
+            showAddSheet = false,
+            actions = noop,
+        )
+    }
+
+    @Test
+    fun captchaRedirect() = shot("11b_captcha_redirect") {
+        io.github.du10777.tropa.ui.captcha.CaptchaScreen(
+            prompt = io.github.du10777.tropa.service.CaptchaPrompt("redirect", "https://id.vk.ru/not_robot_captcha"),
+            onSolve = {}, onRefuse = {}, onClose = {},
+            // Robolectric draws no WebView: a stand-in box where the VK page goes.
+            page = { _, modifier ->
+                androidx.compose.foundation.layout.Box(
+                    modifier.padding(16.dp).then(androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Color(0xFFEFF2F6))),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) { androidx.compose.material3.Text("страница проверки VK (WebView)") }
+            },
+            image = { null },
+        )
+    }
+
+    @Test
+    fun captchaImage() = shot("11c_captcha_image") {
+        val bitmap = android.graphics.Bitmap.createBitmap(300, 80, android.graphics.Bitmap.Config.ARGB_8888).apply {
+            val canvas = android.graphics.Canvas(this)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            val paint = android.graphics.Paint().apply { color = android.graphics.Color.DKGRAY; textSize = 56f; isAntiAlias = true }
+            canvas.drawText("4 7 2 9 1", 40f, 60f, paint)
+        }.asImageBitmap()
+        io.github.du10777.tropa.ui.captcha.CaptchaScreen(
+            prompt = io.github.du10777.tropa.service.CaptchaPrompt("image", "http://127.0.0.1:1/captcha.png"),
+            onSolve = {}, onRefuse = {}, onClose = {},
+            page = { _, _ -> },
+            image = { bitmap },
+        )
+    }
+
+    private fun settings(row: TurnBypassRow?) = shot(
+        when (row) {
+            TurnBypassRow.ON -> "10a_settings_bypass_on"
+            TurnBypassRow.OFF -> "10b_settings_bypass_off"
+            TurnBypassRow.UNSUPPORTED -> "10d_settings_no_server_disabled"
+            null -> "10c_settings_no_server_hidden"
+        },
+    ) {
+        androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+            androidx.compose.foundation.layout.Column {
+                TropaTopBar("Настройки", onBack = {})
+                TropaSettingsList(
+                    values = SettingsValues(
+                        language = "Русский", apps = "Нет", proxy = "Выключен", checks = null,
+                        roaming = "Трафик не останавливается", log = "Обычный", turnBypass = row,
+                        killSwitch = false, killSwitchStatus = "", advanced = false, about = "Тропа 0.19.0",
+                    ),
+                    onOpen = {}, onKillSwitch = {}, onAdvanced = {}, onTurnBypass = {},
+                )
+            }
+        }
+    }
+
+    @Test
+    fun settingsBypassOn() = settings(TurnBypassRow.ON)
+
+    @Test
+    fun settingsBypassOff() = settings(TurnBypassRow.OFF)
+
+    @Test
+    fun settingsNoServerHidden() = settings(null)
+
+    @Test
+    fun settingsNoServerDisabled() = settings(TurnBypassRow.UNSUPPORTED)
 }

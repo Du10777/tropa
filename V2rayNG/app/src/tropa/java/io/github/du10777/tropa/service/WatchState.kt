@@ -27,6 +27,18 @@ enum class WatchPhase {
 
     /** Roaming in a country the user has not agreed to: traffic through Tropa is stopped, the VPN stays up. */
     ROAMING,
+
+    /** A confirmed limited network: the bypass through VK calls starts (design §3). */
+    BYPASS_STARTING,
+
+    /** Data goes through VK calls (the TURN bypass). */
+    BYPASS,
+
+    /** A confirmed limited network, the bypass did not come up (WatchState.bypassError, retry at bypassRetryAt). */
+    BYPASS_FAILED,
+
+    /** VK asks for a captcha (design §3а): new guests after 2/5/10/30 min, or the person answers. */
+    BYPASS_CAPTCHA,
 }
 
 data class WatchNode(
@@ -109,7 +121,22 @@ data class WatchState(
     val economy: Boolean = false,
     /** A metered Wi-Fi the person has not answered about (its key): the main screen asks whether it is limited. */
     val wifiAsk: String? = null,
-)
+    /**
+     * The wrapper's error kind in BYPASS_FAILED / BYPASS_CAPTCHA: captcha | network | quota | server | link | port;
+     * in NO_SERVER in a strictly limited network `network` when the bypass did not start because VK is silent.
+     */
+    val bypassError: String? = null,
+    /** When the bypass tries again by itself (BYPASS_FAILED, BYPASS_CAPTCHA), 0 = not planned. */
+    val bypassRetryAt: Long = 0L,
+    /** The captcha VK asks for, in BYPASS_CAPTCHA (on the device only, never into the log). */
+    val captcha: CaptchaPrompt? = null,
+) {
+    /** The state for a problem report sent to the server: the captcha URL (VK's redirect_uri may carry a session token) stays on the device. */
+    fun forReport(): WatchState = if (captcha?.url == null) this else copy(captcha = captcha.copy(url = null))
+}
+
+/** What the captcha screen opens: kind `redirect` (a page) or `image` (a picture to read). */
+data class CaptchaPrompt(val kind: String, val url: String?, val id: Long = 0L)
 
 /**
  * Hands the watchdog state from the VPN service process to the UI: stored in the multi-process

@@ -24,6 +24,7 @@ object TropaNotifier {
     private const val UPDATE_NOTIFICATION_ID = 4202
     private const val ROAMING_NOTIFICATION_ID = 4203
     private const val WIFI_NOTIFICATION_ID = 4204
+    private const val CAPTCHA_NOTIFICATION_ID = 4205
     private const val RESTORED_TIMEOUT_MS = 10_000L
 
     fun notifyLost(context: Context) =
@@ -81,6 +82,18 @@ object TropaNotifier {
         builder.addAction(0, context.getString(R.string.tropa_wifi_limited), answer(limited = true))
     }
 
+    /** VK asks for a captcha (CaptchaNotice): a tap opens the captcha screen. */
+    fun notifyCaptcha(context: Context) = post(
+        context, CHANNEL_ID, CAPTCHA_NOTIFICATION_ID,
+        context.getString(R.string.tropa_captcha_notify_title), context.getString(R.string.tropa_captcha_notify_text),
+        timeoutMs = null,
+        open = Intent(context, io.github.du10777.tropa.ui.captcha.TropaCaptchaActivity::class.java),
+    )
+
+    fun cancelCaptcha(context: Context) {
+        NotificationManagerCompat.from(context).cancel(CAPTCHA_NOTIFICATION_ID)
+    }
+
     fun cancelWifi(context: Context) {
         NotificationManagerCompat.from(context).cancel(WIFI_NOTIFICATION_ID)
     }
@@ -89,6 +102,7 @@ object TropaNotifier {
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
         cancelRoaming(context)
         cancelWifi(context)
+        cancelCaptcha(context)
     }
 
     private fun post(
@@ -98,23 +112,24 @@ object TropaNotifier {
         title: String,
         text: String,
         timeoutMs: Long?,
+        open: Intent = Intent(context, TropaMainActivity::class.java),
         extra: (NotificationCompat.Builder) -> Unit = {},
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         ensureChannel(context, channel)
-        val open = PendingIntent.getActivity(
+        val openIntent = PendingIntent.getActivity(
             context,
             id,
-            Intent(context, TropaMainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_name)
             .setContentTitle(title)
             .setContentText(text)
-            .setContentIntent(open)
+            .setContentIntent(openIntent)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)

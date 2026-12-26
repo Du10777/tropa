@@ -182,7 +182,8 @@ data class CheckParams(
             ).takeIf { !it.isEmpty }
         }
 
-        private fun jsonObject(raw: String?): JsonObject? {
+        /** A header value as a JSON object: plain or `base64:<JSON>`; also read by [TurnParams]. */
+        internal fun jsonObject(raw: String?): JsonObject? {
             var text = raw?.trim().orEmpty()
             if (text.startsWith("base64:", ignoreCase = true)) {
                 text = Base64Codec.decode(text.substring(7).trim())?.toString(Charsets.UTF_8)?.trim().orEmpty()
@@ -218,7 +219,7 @@ data class CheckParams(
         }
 
         /** An IP literal (parsed without a DNS lookup) outside the private, loopback, link-local and reserved ranges. */
-        private fun isPublicIp(literal: String): Boolean {
+        fun isPublicIp(literal: String): Boolean {
             if (':' !in literal && !Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(literal)) return false
             val address = runCatching { InetAddress.getByName(literal) }.getOrNull() ?: return false
             if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
