@@ -31,7 +31,9 @@ env:
   # Go module) and the go.mod directives for it (LIB_DEPS_FILE) live on this branch of our
   # AndroidLibXrayLite fork and are overlaid onto the library commit pinned by the upstream submodule.
   LIB_REPO: 'Du10777/AndroidLibXrayLite'
-  LIB_BRANCH: 'tropa'
+  # The app branch tropa-turn builds with the lib branch of the same name (the VK TURN core);
+  # every other app branch (tropa, master, nightly sync) keeps the lib branch tropa.
+  LIB_BRANCH: ${{ (inputs.ref || github.ref_name) == 'tropa-turn' && 'tropa-turn' || 'tropa' }}
   LIB_CORE_DIR: 'vkturn'
   LIB_DEPS_FILE: 'tropa_deps.txt'
 
