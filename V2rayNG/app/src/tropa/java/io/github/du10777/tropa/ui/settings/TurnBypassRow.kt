@@ -1,6 +1,6 @@
 package io.github.du10777.tropa.ui.settings
 
-/** How the "White-list bypass" row of the settings looks (design §6, owner's question 2). */
+/** How the "TURN bypass" row of the settings looks (design §6, owner's question 2). */
 enum class TurnBypassRow { ON, OFF, UNSUPPORTED }
 
 /**

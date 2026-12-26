@@ -568,7 +568,7 @@ object TropaWatchdog : CaptchaIpc.Target {
         private var diagnosedAt = 0L
         private var diagnosedNetwork: String? = null
 
-        /** The second opinion on a white list (two diagnoses on the same network, see [Diagnosis.Confirmation]). */
+        /** The second opinion on a limited network (two diagnoses on the same network, see [Diagnosis.Confirmation]). */
         val confirmation = Diagnosis.Confirmation()
 
         /** What the server adds to the diagnosis lists (Tropa-Turn; set by the bypass stage, empty until then). */
@@ -586,7 +586,7 @@ object TropaWatchdog : CaptchaIpc.Target {
         private val trafficBaseRx = TrafficStats.getUidRxBytes(Process.myUid()).coerceAtLeast(0)
         private val trafficBaseTx = TrafficStats.getUidTxBytes(Process.myUid()).coerceAtLeast(0)
 
-        /** The white-list bypass phases (design §3): the machine and what it asks of the session. */
+        /** The TURN bypass phases (design §3): the machine and what it asks of the session. */
         private val bypass = BypassMachine(BypassPort(), TurnBypass.SavedStore)
 
         /**
@@ -791,7 +791,7 @@ object TropaWatchdog : CaptchaIpc.Target {
                 .getOrDefault(cfg)
             selector.tune(cfg)
             diagnosisExtras = TurnBypass.params()?.let {
-                Diagnosis.Extras(it.whitelistUrls.orEmpty(), it.foreignUrls.orEmpty(), it.controlUrls.orEmpty())
+                Diagnosis.Extras(it.domesticUrls.orEmpty(), it.foreignUrls.orEmpty(), it.controlUrls.orEmpty())
             } ?: Diagnosis.Extras()
             energy.settings = runCatching { EnergyStore.settings() }.getOrDefault(energy.settings)
         }
@@ -1670,7 +1670,7 @@ object TropaWatchdog : CaptchaIpc.Target {
         private fun record(event: ProbeEvent) = ConnectionLog.append(context, event)
 
         /**
-         * Probes directly, outside the tunnel, what the network lets through: the servers, white-list
+         * Probes directly, outside the tunnel, what the network lets through: the servers, domestic
          * sites, foreign sites, and the gateway when nothing answers (see [Diagnosis]). Held for the
          * same network: [Diagnosis.TTL_MS], or one pause when the network itself seemed down (that
          * changes fast); a network change asks again.
@@ -1844,12 +1844,12 @@ object TropaWatchdog : CaptchaIpc.Target {
             val detail = listOfNotNull(
                 result.summary(),
                 confirmation.describe(),
-                "VK silent: no bypass".takeIf { result.verdict == Diagnosis.Verdict.WHITELIST && result.vkReachable == false },
+                "VK silent: no bypass".takeIf { result.verdict == Diagnosis.Verdict.LIMITED && result.vkReachable == false },
             ).joinToString("; ")
             record(ProbeEvent(System.currentTimeMillis(), "diagnosis", "", null, verdict, ok = false, detail = detail))
         }
 
-        /** The network a white list is confirmed on: the Wi-Fi key (as [MeteredWifi]), the operator on mobile data. */
+        /** The network the limits are confirmed on: the Wi-Fi key (as [MeteredWifi]), the operator on mobile data. */
         private fun confirmKey(cm: ConnectivityManager?, network: Network?, cell: Cellular.State, fallback: String): String =
             if (cell.cellular) {
                 "cell:" + (cell.operator ?: fallback)
@@ -1858,7 +1858,7 @@ object TropaWatchdog : CaptchaIpc.Target {
             }
 
         /**
-         * On a weak mobile network the checks pause, yet a white list is common there: when nothing
+         * On a weak mobile network the checks pause, yet a limited network is common there: when nothing
          * came through the tunnel for [Diagnosis.PAUSE_QUIET_MS], one diagnosis, not more often than
          * [Diagnosis.PAUSE_INTERVAL_MS] (see [Diagnosis.pauseDiagnosisDue]). Called once per pause round.
          */
@@ -1874,9 +1874,9 @@ object TropaWatchdog : CaptchaIpc.Target {
             if (!Diagnosis.pauseDiagnosisDue(now - pauseRxMovedAt, since, confirmation.state)) return
             pauseDiagnosedAt = now
             val result = diagnose()
-            // Between the two runs of a white list: one usual reconnect (design §2).
-            if (result.verdict == Diagnosis.Verdict.WHITELIST && confirmation.state == Diagnosis.Confirmation.State.PENDING) {
-                record(ProbeEvent(System.currentTimeMillis(), "reload", "", null, "", ok = true, detail = "white list once: a reconnect before the second run"))
+            // Between the two diagnosis runs of a limited network: one usual reconnect (design §2).
+            if (result.verdict == Diagnosis.Verdict.LIMITED && confirmation.state == Diagnosis.Confirmation.State.PENDING) {
+                record(ProbeEvent(System.currentTimeMillis(), "reload", "", null, "", ok = true, detail = "limited network once: a reconnect before the second run"))
                 reconnect(1, rotate = false)
             }
             // The probes' own bytes are not traffic of the tunnel.
@@ -2001,7 +2001,7 @@ object TropaWatchdog : CaptchaIpc.Target {
                     bypassError = if (phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA) {
                         bypass.lastError
                     } else {
-                        // A white list with silent VK: the bypass does not start, the screen names why (design §4).
+                        // A limited network with silent VK: the bypass does not start, the screen names why (design §4).
                         diagnosis?.takeIf { phase == WatchPhase.NO_SERVER }?.let { bypass.refusal(it.vkSilent) }
                     },
                     captcha = if (phase == WatchPhase.BYPASS_CAPTCHA) TurnBypass.status().captcha?.let { CaptchaPrompt(it.kind, it.target, it.id) } else null,

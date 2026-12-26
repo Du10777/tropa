@@ -4,7 +4,7 @@ import io.github.du10777.tropa.data.TurnParams
 import io.github.du10777.tropa.data.TurnStart
 
 /**
- * The watchdog's white-list bypass phases (design §3, §3а): entry, holding, return, errors,
+ * The watchdog's TURN bypass phases (design §3, §3а): entry, holding, return, errors,
  * captcha, network change and the restart of the service. Pure logic: the wrapper, the core and
  * the checks go through [Port], the time through [now], the memory across process deaths through
  * [Store], so the unit tests drive it with fakes. Not thread-safe: the watch session calls it from
@@ -113,13 +113,13 @@ class BypassMachine(
     private var flaps = 0
     private var turnStopAt = 0L
 
-    /** A strict, confirmed white list, the switch on and the server's Tropa-Turn (design §3 п. 1, В1, В2, В7). */
+    /** A strictly limited, confirmed network, the switch on and the server's Tropa-Turn (design §3 п. 1, В1, В2, В7). */
     fun shouldEnter(bypassPossible: Boolean, confirmed: Boolean): Boolean =
         !active && bypassPossible && confirmed && port.enabled() && port.params() != null
 
     /**
-     * Why the bypass does not even start, for the screen (design §4: the white-list look with the reason):
-     * the error kind `network` ("VK недоступен") when the VK entries are silent under a strict white list
+     * Why the bypass does not even start, for the screen (design §4: the limited-network look with the reason):
+     * the error kind `network` ("VK недоступен") when the VK entries are silent in a strictly limited network
      * and the bypass would otherwise apply (the switch on, the server's Tropa-Turn); null otherwise.
      */
     fun refusal(vkSilent: Boolean): String? =
@@ -146,7 +146,7 @@ class BypassMachine(
     }
 
     /** Enters the bypass (`bypass/start`): the wrapper starts, Xray takes the bypass config. */
-    fun enter(network: String, reason: String = "white list confirmed"): Outcome {
+    fun enter(network: String, reason: String = "limited network confirmed"): Outcome {
         val quick = quickReentryDue()
         if (quick) flaps++
         this.network = network
@@ -187,7 +187,7 @@ class BypassMachine(
         if (!port.enabled()) return disable()
         if (offlineSince > 0) {
             if (now() - offlineSince < OFFLINE_STOP_MS) return Outcome.Stay(STARTING_POLL_MS)
-            // Xray goes back to the usual config too: the next network may be one without white lists,
+            // Xray goes back to the usual config too: the next network may be one without limits,
             // and a core left on the bypass config would send everything to the stopped wrapper.
             port.exit(keepTurn = false)
             port.log("fail", false, "network: no network for ${OFFLINE_STOP_MS / 60_000} min, VK TURN stopped, Xray on the usual config")

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test
 
 class DiagnosisTest {
     private val server = Resource(Group.SERVER, "node.example.com", 443, "https://node.example.com:443/", anyCertificate = true)
-    private val ya = Resource(Group.WHITELIST, "ya.ru", 443, "https://ya.ru")
+    private val ya = Resource(Group.DOMESTIC, "ya.ru", 443, "https://ya.ru")
     private val google = Resource(Group.FOREIGN, "www.google.com", 443, "https://www.google.com/generate_204")
 
     private val up = Probe(ping = true, port = true, web = true)
@@ -35,22 +35,22 @@ class DiagnosisTest {
     fun `verdicts follow what answered, servers first`() {
         assertEquals(Verdict.SERVERS_REACHABLE, Diagnosis.verdict(mapOf(server to up, ya to down, google to down), null))
         assertEquals(Verdict.SERVERS_BLOCKED, Diagnosis.verdict(mapOf(server to limited, ya to up, google to up), null))
-        assertEquals(Verdict.WHITELIST_WEAK, Diagnosis.verdict(mapOf(server to down, ya to up, google to limited), null))
+        assertEquals(Verdict.LIMITED_WEAK, Diagnosis.verdict(mapOf(server to down, ya to up, google to limited), null))
         assertEquals(Verdict.NO_NETWORK, Diagnosis.verdict(mapOf(server to down, ya to down, google to down), gateway = false))
         assertEquals(Verdict.NO_INTERNET, Diagnosis.verdict(mapOf(server to down, ya to down, google to down), gateway = true))
         // A mobile link has no gateway to ask: the network is there, the internet is not.
         assertEquals(Verdict.NO_INTERNET, Diagnosis.verdict(mapOf(server to down, ya to down, google to down), gateway = null))
         assertTrue(Diagnosis.offline(Verdict.NO_NETWORK))
-        assertFalse(Diagnosis.offline(Verdict.WHITELIST))
+        assertFalse(Diagnosis.offline(Verdict.LIMITED))
     }
 
     @Test
-    fun `a server answering on TCP only does not hide a strict white list`() {
+    fun `a server answering on TCP only does not hide a strictly limited network`() {
         val reality = Resource(Group.SERVER, "203.0.113.5", 443, null, anyCertificate = true)
-        val mail = Resource(Group.WHITELIST, "mail.ru", 443, "https://mail.ru")
+        val mail = Resource(Group.DOMESTIC, "mail.ru", 443, "https://mail.ru")
         val tcpOnly = Probe(ping = false, port = true, web = null)
         // Nothing foreign, two markers verified: the handshake that went through is not a working server.
-        assertEquals(Verdict.WHITELIST, Diagnosis.verdict(mapOf(reality to tcpOnly, ya to up, mail to up, google to down), null))
+        assertEquals(Verdict.LIMITED, Diagnosis.verdict(mapOf(reality to tcpOnly, ya to up, mail to up, google to down), null))
         // A TLS server whose front page answered is data through: servers reachable.
         assertEquals(Verdict.SERVERS_REACHABLE, Diagnosis.verdict(mapOf(server to up, reality to tcpOnly, ya to up, mail to up, google to down), null))
         // Without the strict picture the TCP answer still counts as before.
@@ -59,21 +59,21 @@ class DiagnosisTest {
     }
 
     @Test
-    fun `only VK answering is a strict white list, not no internet`() {
+    fun `only VK answering is a strictly limited network, not no internet`() {
         val calls = Resource(Group.VK, "calls.okcdn.ru", 443, null)
         val myteam = Resource(Group.VK, "u.myteam.vmailru.net", 443, null)
         val reality = Resource(Group.SERVER, "203.0.113.5", 443, null, anyCertificate = true)
         val portOnly = Probe(ping = false, port = true, web = null)
         // Servers, markers and foreign sites shut, one VK entry of two answers: try the bypass.
         val vkOnly = mapOf(server to down, ya to down, google to down, calls to portOnly, myteam to down)
-        assertEquals(Verdict.WHITELIST, Diagnosis.verdict(vkOnly, gateway = true))
-        assertEquals(Verdict.WHITELIST, Diagnosis.verdict(vkOnly, gateway = null))
+        assertEquals(Verdict.LIMITED, Diagnosis.verdict(vkOnly, gateway = true))
+        assertEquals(Verdict.LIMITED, Diagnosis.verdict(vkOnly, gateway = null))
         val result = Diagnosis.Result(Diagnosis.verdict(vkOnly, null), vkOnly, gateway = null)
         assertTrue(result.bypassPossible)
-        // One marker and VK: strict as well (it was a weak white list without VK).
-        assertEquals(Verdict.WHITELIST, Diagnosis.verdict(mapOf(server to down, ya to up, google to down, calls to portOnly), null))
+        // One marker and VK: strict as well (it was a weakly limited network without VK).
+        assertEquals(Verdict.LIMITED, Diagnosis.verdict(mapOf(server to down, ya to up, google to down, calls to portOnly), null))
         // A server answering on TCP only does not hide this picture either.
-        assertEquals(Verdict.WHITELIST, Diagnosis.verdict(mapOf(reality to portOnly, ya to down, google to down, calls to portOnly), null))
+        assertEquals(Verdict.LIMITED, Diagnosis.verdict(mapOf(reality to portOnly, ya to down, google to down, calls to portOnly), null))
         // A ping of a VK entry is not an answer: still no internet.
         assertEquals(Verdict.NO_INTERNET, Diagnosis.verdict(mapOf(server to down, ya to down, google to down, calls to limited), gateway = true))
         // Sites opening their ports and failing the certificate: a sign-in page the system missed.
@@ -87,8 +87,8 @@ class DiagnosisTest {
 
     @Test
     fun `the summary counts each group`() {
-        val result = Diagnosis.Result(Verdict.WHITELIST_WEAK, mapOf(server to limited, ya to up, google to down), gateway = null)
-        assertEquals("servers 0/1 (limited 1), white list 1/1, foreign 0/1", result.summary())
+        val result = Diagnosis.Result(Verdict.LIMITED_WEAK, mapOf(server to limited, ya to up, google to down), gateway = null)
+        assertEquals("servers 0/1 (limited 1), domestic 1/1, foreign 0/1", result.summary())
     }
 
     @Test
@@ -111,7 +111,7 @@ class DiagnosisTest {
         assertTrue(servers[0].anyCertificate)
         assertNull(servers[1].url) // no TLS of its own: ping and port only
         // The direct sites that are markers already are not probed twice.
-        assertEquals(Diagnosis.MARKER_URLS.size, resources.count { it.group == Group.WHITELIST })
+        assertEquals(Diagnosis.MARKER_URLS.size, resources.count { it.group == Group.DOMESTIC })
         assertEquals(0, resources.count { it.group == Group.DIRECT })
         assertEquals(8, resources.count { it.group == Group.FOREIGN })
         assertEquals(listOf("u.myteam.vmailru.net", "calls.okcdn.ru"), resources.filter { it.group == Group.VK }.map { it.host })

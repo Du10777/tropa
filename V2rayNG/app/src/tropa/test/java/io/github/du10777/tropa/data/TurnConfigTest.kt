@@ -51,7 +51,7 @@ class TurnConfigTest {
         assertEquals("direct", rules[0]["outboundTag"].asString)
         assertEquals(listOf("regexp:."), rules[1]["domain"].asJsonArray.map { it.asString })
         assertEquals("tropa-turn", rules[1]["outboundTag"].asString)
-        assertEquals(listOf("ext:wl.dat:wl"), rules[2]["ip"].asJsonArray.map { it.asString })
+        assertEquals(listOf("ext:direct.dat:direct"), rules[2]["ip"].asJsonArray.map { it.asString })
         assertEquals("direct", rules[2]["outboundTag"].asString)
         assertEquals("tcp,udp", rules[3]["network"].asString)
         assertEquals("tropa-turn", rules[3]["outboundTag"].asString)
@@ -84,7 +84,7 @@ class TurnConfigTest {
         assertEquals("SECRET", settings["secretKey"].asString)
         assertFalse(turn[0]["streamSettings"].asJsonObject["sockopt"].asJsonObject.has("dialerProxy"))
         assertTrue(outbounds.any { it["tag"].asString == "proxy" }, "plan servers stay")
-        // Without domains and without wl.dat only the two tunnel rules remain.
+        // Without domains and without direct.dat only the two tunnel rules remain.
         val rules = root["routing"].asJsonObject["rules"].asJsonArray.map { it.asJsonObject }
         assertEquals(listOf("tropa-turn", "tropa-turn"), rules.map { it["outboundTag"].asString })
         // The subscription's own outbound is left untouched.

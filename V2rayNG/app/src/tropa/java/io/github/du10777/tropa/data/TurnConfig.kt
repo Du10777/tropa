@@ -6,17 +6,17 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
 /**
- * The Xray config of the white-list bypass (design §1а): the config the core would run anyway,
+ * The Xray config of the TURN bypass (design §1а): the config the core would run anyway,
  * plus the WireGuard outbound `tropa-turn` that goes to the local `tropa_turn` wrapper (and from
  * there through VK call TURN to the server), and routing rules of its own, in this order:
  *
- * 1. a domain from the white list → direct (sniffed TLS SNI, HTTP Host, QUIC);
+ * 1. a domain from the direct list → direct (sniffed TLS SNI, HTTP Host, QUIC);
  * 2. any other known domain → `tropa-turn` (operators check IP and SNI together);
- * 3. an IP from the white list subnets (`ext:wl.dat:wl`) → direct, for traffic without a name;
+ * 3. an IP from the direct list subnets (`ext:direct.dat:direct`) → direct, for traffic without a name;
  * 4. everything else → `tropa-turn`.
  *
  * The connection's own rules (the RU→direct preset, rules of JSON configs) do not apply in the
- * bypass: under a white list Russian sites outside it do not open directly either. The servers of
+ * bypass: in a limited network Russian sites outside the direct list do not open directly either. The servers of
  * the plan stay in the config as outbounds (and balancers), so the watchdog can probe them by tag
  * to find out when the usual way is back. DNS rules come later from [TunnelDns], which sees the
  * catch-all rule 4 and sends the tunnel DNS through `tropa-turn`.
@@ -24,9 +24,9 @@ import com.google.gson.JsonParser
 object TurnConfig {
     const val TAG = "tropa-turn"
     const val MTU = 1280
-    /** The file Xray reads the white list subnets from (in its asset folder) and the code in it. */
-    const val WL_DAT = "wl.dat"
-    const val WL_RULE = "ext:wl.dat:wl"
+    /** The file Xray reads the direct list subnets from (in its asset folder) and the code in it. */
+    const val DIRECT_DAT = "direct.dat"
+    const val DIRECT_RULE = "ext:direct.dat:direct"
 
     /**
      * The self-test name and the address it gets in the bypass. A WireGuard outbound sends IP packets:
@@ -70,10 +70,10 @@ object TurnConfig {
 
     /**
      * The bypass config: [config] (already patched for the inbounds) with [wireGuard] as
-     * `tropa-turn` to `127.0.0.1:[port]`, the white list [domains] and, when [withWlDat], the
+     * `tropa-turn` to `127.0.0.1:[port]`, the direct list [domains] and, when [withDirectDat], the
      * subnets rule. Returns [config] unchanged when it is not a JSON object.
      */
-    fun build(config: String, wireGuard: JsonObject, port: Int, domains: List<String>, withWlDat: Boolean): String {
+    fun build(config: String, wireGuard: JsonObject, port: Int, domains: List<String>, withDirectDat: Boolean): String {
         val root = runCatching { JsonParser.parseString(config) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: return config
         val outbounds = JsonArray()
         root.list("outbounds").forEach { element ->
@@ -93,7 +93,7 @@ object TurnConfig {
             val names = domains.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
             if (names.isNotEmpty()) add(rule(direct) { add("domain", JsonArray().apply { names.forEach { add("full:$it") } }) })
             add(rule(TAG) { add("domain", JsonArray().apply { add("regexp:.") }) })
-            if (withWlDat) add(rule(direct) { add("ip", JsonArray().apply { add(WL_RULE) }) })
+            if (withDirectDat) add(rule(direct) { add("ip", JsonArray().apply { add(DIRECT_RULE) }) })
             add(rule(TAG) { addProperty("network", "tcp,udp") })
         })
         return root.toString()

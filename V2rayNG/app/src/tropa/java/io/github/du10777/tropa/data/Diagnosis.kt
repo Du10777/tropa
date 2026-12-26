@@ -9,29 +9,29 @@ import java.util.Locale
 /**
  * What the network lets through when no server answers through the tunnel (pure logic, unit
  * tested; the probes themselves are in the service). Groups of resources are probed directly,
- * outside the tunnel: the servers of the connection, white-list markers (Russian sites that stay
- * open under the "white lists" of mobile networks; HTTPS with the certificate checked on their own
+ * outside the tunnel: the servers of the connection, domestic markers (Russian sites that stay
+ * open in the limited mobile networks; HTTPS with the certificate checked on their own
  * name), the direct sites of the check settings (is there internet without the VPN), foreign sites
- * from different networks, Russian control resources outside the white lists (from the server) and
- * the TCP entries of VK calls (can the white-list bypass work). Each gets an ICMP ping, a TCP
+ * from different networks, Russian control resources outside the direct list (from the server) and
+ * the TCP entries of VK calls (can the TURN bypass work). Each gets an ICMP ping, a TCP
  * connect to its port and, when the port opens, an HTTP request (for a server: its TLS front page).
  *
  * The verdict, in this order:
- * - the network shows a Wi-Fi sign-in page → no internet yet (a white list is never seen there);
+ * - the network shows a Wi-Fi sign-in page → no internet yet (a limited network is never seen there);
  * - a server is reachable → the tunnel itself fails: servers reachable, reconnecting;
  * - a foreign site or a control resource is reachable → the internet works, the servers are blocked;
- * - at least [STRICT_MARKERS] markers verified → white list;
- * - nothing foreign, but a VK call entry answers → white list too, even with no marker verified: the
+ * - at least [STRICT_MARKERS] markers verified → limited network;
+ * - nothing foreign, but a VK call entry answers → limited network too, even with no marker verified: the
  *   bypass is worth a try, and "no internet" would not be true (not when the sites open their ports
  *   and fail the certificate: that is a sign-in page);
- * - one marker (or a direct site only) → a weak white list: shown the same, never acted on;
+ * - one marker (or a direct site only) → a weakly limited network: shown the same, never acted on;
  * - nothing → the gateway of the network decides: no answer = no network, an answer = no internet.
  *
- * A white list counts for the bypass only when a second diagnosis on the same network, at least
+ * A limited network counts for the bypass only when a second diagnosis on the same network, at least
  * [CONFIRM_GAP_MS] later, agrees ([Confirmation]).
  */
 object Diagnosis {
-    enum class Group { SERVER, WHITELIST, DIRECT, FOREIGN, CONTROL, VK }
+    enum class Group { SERVER, DOMESTIC, DIRECT, FOREIGN, CONTROL, VK }
 
     enum class Reach {
         /** The port opens and the web answers (a ping is not needed: many hosts drop it). */
@@ -44,7 +44,7 @@ object Diagnosis {
         UNAVAILABLE,
     }
 
-    enum class Verdict { NO_NETWORK, NO_INTERNET, WHITELIST, WHITELIST_WEAK, SERVERS_BLOCKED, SERVERS_REACHABLE }
+    enum class Verdict { NO_NETWORK, NO_INTERNET, LIMITED, LIMITED_WEAK, SERVERS_BLOCKED, SERVERS_REACHABLE }
 
     /** One resource to probe. [url] null: only ping and port (a server without TLS, a VK entry). */
     data class Resource(
@@ -74,9 +74,9 @@ object Diagnosis {
         private fun mark(ok: Boolean) = if (ok) "✓" else "✗"
     }
 
-    /** What the server adds to the built-in lists (Tropa-Turn: whitelistUrls, foreignUrls, controlUrls). */
+    /** What the server adds to the built-in lists (Tropa-Turn: domesticUrls, foreignUrls, controlUrls). */
     data class Extras(
-        val whitelistUrls: List<String> = emptyList(),
+        val domesticUrls: List<String> = emptyList(),
         val foreignUrls: List<String> = emptyList(),
         val controlUrls: List<String> = emptyList(),
     )
@@ -92,13 +92,13 @@ object Diagnosis {
         val vkReachable: Boolean?
             get() = probes.filterKeys { it.group == Group.VK }.values.takeIf { it.isNotEmpty() }?.any { it.port }
 
-        /** A strict white list where the VK entries answer: the bypass could start (after a confirmation). */
-        val bypassPossible: Boolean get() = verdict == Verdict.WHITELIST && vkReachable == true
+        /** A strictly limited network where the VK entries answer: the bypass could start (after a confirmation). */
+        val bypassPossible: Boolean get() = verdict == Verdict.LIMITED && vkReachable == true
 
-        /** A strict white list where no VK entry answers: the bypass cannot start ("VK silent" in the log). */
-        val vkSilent: Boolean get() = verdict == Verdict.WHITELIST && vkReachable == false
+        /** A strictly limited network where no VK entry answers: the bypass cannot start ("VK silent" in the log). */
+        val vkSilent: Boolean get() = verdict == Verdict.LIMITED && vkReachable == false
 
-        /** "servers 0/1, white list 2/6, foreign 0/8, vk 2/2, gateway answers" for the log (no addresses). */
+        /** "servers 0/1, domestic 2/6, foreign 0/8, vk 2/2, gateway answers" for the log (no addresses). */
         fun summary(): String = buildList {
             if (captive) add("sign-in page")
             Group.entries.forEach { group ->
@@ -106,7 +106,7 @@ object Diagnosis {
                 if (all.isNotEmpty()) {
                     val restricted = all.count { it.reach == Reach.RESTRICTED }
                     val ok = when (group) {
-                        Group.WHITELIST -> all.count { it.verified }
+                        Group.DOMESTIC -> all.count { it.verified }
                         Group.VK -> all.count { it.port }
                         else -> all.count { it.reach == Reach.AVAILABLE }
                     }
@@ -118,7 +118,7 @@ object Diagnosis {
 
         private fun groupName(group: Group) = when (group) {
             Group.SERVER -> "servers"
-            Group.WHITELIST -> "white list"
+            Group.DOMESTIC -> "domestic"
             Group.DIRECT -> "direct"
             Group.FOREIGN -> "foreign"
             Group.CONTROL -> "control"
@@ -126,7 +126,7 @@ object Diagnosis {
         }
     }
 
-    /** White-list markers: open under the white lists of Russian mobile networks; the server may add more. */
+    /** Domestic markers: open in limited Russian mobile networks; the server may add more. */
     val MARKER_URLS = listOf(
         "https://ya.ru/",
         "https://vk.com/",
@@ -136,7 +136,7 @@ object Diagnosis {
         "https://www.wildberries.ru/",
     )
 
-    /** Foreign sites of different networks that white lists do not open; any answer counts, one is enough. */
+    /** Foreign sites of different networks that limited networks do not open; any answer counts, one is enough. */
     val FOREIGN_URLS = listOf(
         "https://www.google.com/generate_204",
         "https://www.cloudflare.com/cdn-cgi/trace",
@@ -148,10 +148,10 @@ object Diagnosis {
         "https://captive.apple.com/hotspot-detect.html",
     )
 
-    /** TCP entries of VK calls (the bypass goes through them): no answer = a white list without the bypass. */
+    /** TCP entries of VK calls (the bypass goes through them): no answer = a limited network without the bypass. */
     val VK_ENDPOINTS = listOf("u.myteam.vmailru.net" to 443, "calls.okcdn.ru" to 443)
 
-    /** Markers verified for a strict white list; one marker is a weak one. */
+    /** Markers verified for a strictly limited network; one marker is a weak one. */
     const val STRICT_MARKERS = 2
 
     /** Probe timeout of each signal, and of the whole resource when probed one by one. */
@@ -160,13 +160,13 @@ object Diagnosis {
     /** A diagnosis holds this long for the same network; a network change asks again. */
     const val TTL_MS = 5 * 60_000L
 
-    /** The second diagnosis of a white list comes at least this late, on the same network. */
+    /** The second diagnosis of a limited network comes at least this late, on the same network. */
     const val CONFIRM_GAP_MS = 30_000L
 
     /** On a weak mobile network (checks paused) a diagnosis runs when nothing came through the tunnel this long… */
     const val PAUSE_QUIET_MS = 2 * 60_000L
 
-    /** …and not more often than this (a white list waiting for its confirmation: after [CONFIRM_GAP_MS]). */
+    /** …and not more often than this (a limited network waiting for its confirmation: after [CONFIRM_GAP_MS]). */
     const val PAUSE_INTERVAL_MS = 5 * 60_000L
 
     /** Received bytes below this over [PAUSE_QUIET_MS] count as "nothing came through". */
@@ -184,10 +184,10 @@ object Diagnosis {
      */
     fun verdict(probes: Map<Resource, Probe>, gateway: Boolean?, captive: Boolean = false): Verdict {
         fun available(group: Group) = probes.any { (resource, probe) -> resource.group == group && probe.reach == Reach.AVAILABLE }
-        val markers = probes.count { (resource, probe) -> resource.group == Group.WHITELIST && probe.verified }
-        // A server without TLS (Reality, plain) is AVAILABLE on a TCP connect alone. Under a white list
+        val markers = probes.count { (resource, probe) -> resource.group == Group.DOMESTIC && probe.verified }
+        // A server without TLS (Reality, plain) is AVAILABLE on a TCP connect alone. In a limited network
         // some networks let the handshake through and cut the data (review 29b п. 8): such a server does
-        // not outweigh the strict white-list picture (nothing foreign, the markers verified). The
+        // not outweigh the strict limited-network picture (nothing foreign, the markers verified). The
         // diagnosis runs only after the servers failed through their own protocol anyway.
         val serverData = probes.any { (resource, probe) -> resource.group == Group.SERVER && probe.reach == Reach.AVAILABLE && probe.web == true }
         val foreignShut = !available(Group.FOREIGN) && !available(Group.CONTROL)
@@ -198,13 +198,13 @@ object Diagnosis {
             resource.group != Group.SERVER && resource.group != Group.VK && probe.port && probe.web == false
         }
         val vkOnly = foreignShut && !portsOpenWebFails && probes.any { (resource, probe) -> resource.group == Group.VK && probe.port }
-        val strictWhitelist = foreignShut && (markers >= STRICT_MARKERS || vkOnly)
+        val strictLimited = foreignShut && (markers >= STRICT_MARKERS || vkOnly)
         return when {
             captive -> Verdict.NO_INTERNET
-            available(Group.SERVER) && (serverData || !strictWhitelist) -> Verdict.SERVERS_REACHABLE
+            available(Group.SERVER) && (serverData || !strictLimited) -> Verdict.SERVERS_REACHABLE
             !foreignShut -> Verdict.SERVERS_BLOCKED
-            strictWhitelist -> Verdict.WHITELIST
-            markers > 0 || available(Group.DIRECT) -> Verdict.WHITELIST_WEAK
+            strictLimited -> Verdict.LIMITED
+            markers > 0 || available(Group.DIRECT) -> Verdict.LIMITED_WEAK
             gateway == false -> Verdict.NO_NETWORK
             else -> Verdict.NO_INTERNET
         }
@@ -213,23 +213,23 @@ object Diagnosis {
     /** The nothing-works verdicts: the phone's own network is the problem, not the servers. */
     fun offline(verdict: Verdict): Boolean = verdict == Verdict.NO_NETWORK || verdict == Verdict.NO_INTERNET
 
-    /** Both white-list verdicts (shown the same way). */
-    fun whitelist(verdict: Verdict): Boolean = verdict == Verdict.WHITELIST || verdict == Verdict.WHITELIST_WEAK
+    /** Both limited-network verdicts (shown the same way). */
+    fun limited(verdict: Verdict): Boolean = verdict == Verdict.LIMITED || verdict == Verdict.LIMITED_WEAK
 
     /**
-     * How long a diagnosis holds for the same network: a white list waiting for its confirmation
+     * How long a diagnosis holds for the same network: a limited network waiting for its confirmation
      * only until the second run may come, a dead network one pause ([offlineMs]: that changes fast).
      */
     fun holdMs(verdict: Verdict, confirmation: Confirmation.State, offlineMs: Long): Long = when {
-        verdict == Verdict.WHITELIST && confirmation == Confirmation.State.PENDING -> CONFIRM_GAP_MS
+        verdict == Verdict.LIMITED && confirmation == Confirmation.State.PENDING -> CONFIRM_GAP_MS
         offline(verdict) -> offlineMs
         else -> TTL_MS
     }
 
     /**
-     * On a weak mobile network the checks pause; a white list is common there, so a diagnosis runs
+     * On a weak mobile network the checks pause; a limited network is common there, so a diagnosis runs
      * when nothing came through the tunnel for [PAUSE_QUIET_MS] ([quietMs]), not more often than
-     * [PAUSE_INTERVAL_MS] ([sinceLastMs]: null = none yet), or after [CONFIRM_GAP_MS] when a white list
+     * [PAUSE_INTERVAL_MS] ([sinceLastMs]: null = none yet), or after [CONFIRM_GAP_MS] when a limited network
      * waits for its confirmation.
      */
     fun pauseDiagnosisDue(quietMs: Long, sinceLastMs: Long?, confirmation: Confirmation.State): Boolean {
@@ -240,12 +240,12 @@ object Diagnosis {
     }
 
     /**
-     * The resources to probe: the servers of the plan (remote ones only), the white-list markers
+     * The resources to probe: the servers of the plan (remote ones only), the domestic markers
      * (built in and the server's), the direct sites not among the markers, the foreign sites (built in
      * and the server's), the server's control resources and the VK call entries.
      */
     fun resources(nodes: List<Node>, directUrls: List<String>, extras: Extras = Extras()): List<Resource> {
-        val markers = (MARKER_URLS + extras.whitelistUrls).mapNotNull { urlResource(Group.WHITELIST, it) }.distinctBy { it.host }
+        val markers = (MARKER_URLS + extras.domesticUrls).mapNotNull { urlResource(Group.DOMESTIC, it) }.distinctBy { it.host }
         val markerHosts = markers.map { it.host }.toSet()
         val direct = directUrls.mapNotNull { urlResource(Group.DIRECT, it) }
             .filter { it.host !in markerHosts && it.host.removePrefix("www.") !in markerHosts && "www.${it.host}" !in markerHosts }
@@ -284,22 +284,22 @@ object Diagnosis {
     }
 
     /**
-     * The second opinion on a white list: a strict [Verdict.WHITELIST] counts only when a diagnosis
+     * The second opinion on a limited network: a strict [Verdict.LIMITED] counts only when a diagnosis
      * on the same network ([update]'s key: the Wi-Fi key as in [MeteredWifi], the operator on mobile
      * data), at least [gapMs] after the first, agrees. Any other verdict in between drops it.
      */
     class Confirmation(private val gapMs: Long = CONFIRM_GAP_MS) {
         enum class State {
-            /** No white list. */
+            /** No limited network. */
             NONE,
 
-            /** One strict white list: waiting for the second diagnosis. */
+            /** One strict limited network: waiting for the second diagnosis. */
             PENDING,
 
-            /** Two diagnoses agree: a white list. */
+            /** Two diagnoses agree: a limited network. */
             CONFIRMED,
 
-            /** The diagnosis after a white list disagreed (once; then NONE). */
+            /** The diagnosis after a limited network disagreed (once; then NONE). */
             DISAGREED,
         }
 
@@ -309,7 +309,7 @@ object Diagnosis {
         private var firstAt = 0L
 
         fun update(verdict: Verdict, networkKey: String, now: Long): State {
-            if (verdict != Verdict.WHITELIST) {
+            if (verdict != Verdict.LIMITED) {
                 state = if (state == State.PENDING || state == State.CONFIRMED) State.DISAGREED else State.NONE
                 network = null
                 return state
@@ -334,7 +334,7 @@ object Diagnosis {
             firstAt = 0L
         }
 
-        /** "1/2", "confirmed", "not confirmed" for the log; null without a white list. */
+        /** "1/2", "confirmed", "not confirmed" for the log; null without a limited network. */
         fun describe(): String? = when (state) {
             State.NONE -> null
             State.PENDING -> "confirmation 1/2"

@@ -131,7 +131,7 @@
         <activity
             android:name="io.github.du10777.tropa.ui.settings.TropaWifiAnswersActivity"
             android:exported="false" />
-        <!-- The VK captcha of the white-list bypass (stage 7): from the notification or the main screen. -->
+        <!-- The VK captcha of the TURN bypass (stage 7): from the notification or the main screen. -->
         <activity
             android:name="io.github.du10777.tropa.ui.captcha.TropaCaptchaActivity"
             android:exported="false"

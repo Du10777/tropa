@@ -232,7 +232,7 @@ object ConnectionLog {
     fun verdictLabel(context: Context, verdict: String): String = when (verdict.lowercase(Locale.ROOT)) {
         "no_network" -> context.getString(R.string.tropa_diag_no_network)
         "no_internet" -> context.getString(R.string.tropa_diag_no_internet)
-        "whitelist", "whitelist_weak" -> context.getString(R.string.tropa_diag_whitelist)
+        "limited", "limited_weak" -> context.getString(R.string.tropa_diag_limited)
         "servers_blocked" -> context.getString(R.string.tropa_diag_servers_blocked)
         "servers_reachable" -> context.getString(R.string.tropa_diag_servers_reachable)
         else -> verdict

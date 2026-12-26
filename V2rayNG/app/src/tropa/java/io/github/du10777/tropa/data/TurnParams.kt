@@ -6,16 +6,16 @@ import com.google.gson.JsonParser
 import kotlin.math.roundToInt
 
 /**
- * The bypass of white lists through VK call TURN (`Tropa-Turn` subscription header), as the server
+ * The TURN bypass through VK calls (`Tropa-Turn` subscription header), as the server
  * of a connection announces it. Nothing here is secret: the WireGuard keys come with the JSON
  * subscription, the header only says where the VK TURN server listens and how to talk to it.
  *
  * ```
- * Tropa-Turn: base64:<{"v":1,"mode":"srtp","server":"89.19.220.75:56020","wg":"127.0.0.1:9000","conns":16,"wl":"20261224-d0e5e4"}>
+ * Tropa-Turn: base64:<{"v":1,"mode":"srtp","server":"89.19.220.75:56020","wg":"127.0.0.1:9000","conns":16,"list":"20261224-d0e5e4"}>
  * ```
  */
 data class TurnParams(
-    /** UDP `IP:port` of the server's vk-turn-proxy (an IP, so it does not depend on DNS under a white list). */
+    /** UDP `IP:port` of the server's vk-turn-proxy (an IP, so it does not depend on DNS in a limited network). */
     val server: String,
     /** `srtp` or `dtls`. */
     val mode: String = DEFAULT_MODE,
@@ -25,10 +25,10 @@ data class TurnParams(
     val conns: Int = DEFAULT_CONNS,
     /** UDP to the VK relays instead of TCP. */
     val udp: Boolean = false,
-    /** Version of the white list the server hands out (`YYYYMMDD-xxxxxx`); null = the server has none, the built-in list applies. */
-    val wl: String? = null,
+    /** Version of the direct list the server hands out (`YYYYMMDD-xxxxxx`); null = the server has none, the built-in list applies. */
+    val list: String? = null,
     /** Additions to the diagnosis (the watchdog of stage 5 uses them), public http(s) only, up to 5 each. */
-    val whitelistUrls: List<String>? = null,
+    val domesticUrls: List<String>? = null,
     val foreignUrls: List<String>? = null,
     val controlUrls: List<String>? = null,
     /** How often the bypass checks whether the usual servers are back, screen on / off, [INTERVALS]. */
@@ -39,20 +39,20 @@ data class TurnParams(
 
     /**
      * One line for the connection log: no addresses of the diagnosis, no keys (there are none here).
-     * [wlInUse]: the version of the list that really works (built-in or downloaded, TurnWhitelist), when
+     * [directInUse]: the version of the list that really works (built-in or downloaded, TurnDirectList), when
      * it is known; the server's version is then added only when it differs (not taken or not yet downloaded).
      */
-    fun describe(wlInUse: String? = null): String = buildString {
+    fun describe(directInUse: String? = null): String = buildString {
         append("mode ").append(mode).append(", conns ").append(conns)
         if (udp) append(", udp")
-        if (wlInUse != null) {
-            append(", white list ").append(wlInUse)
-            if (wl != null && wl != wlInUse) append(" (server offers ").append(wl).append(")")
+        if (directInUse != null) {
+            append(", direct list ").append(directInUse)
+            if (list != null && list != directInUse) append(" (server offers ").append(list).append(")")
         } else {
-            append(", white list ").append(wl ?: "built-in only")
+            append(", direct list ").append(list ?: "built-in only")
         }
         val extra = listOfNotNull(
-            whitelistUrls?.let { "${it.size} white-list" }, foreignUrls?.let { "${it.size} foreign" }, controlUrls?.let { "${it.size} control" },
+            domesticUrls?.let { "${it.size} domestic" }, foreignUrls?.let { "${it.size} foreign" }, controlUrls?.let { "${it.size} control" },
         )
         if (extra.isNotEmpty()) append(", diagnosis adds ").append(extra.joinToString(" + "))
         returnIntervalSec?.let { append(", return every ").append(it).append(" s") }
@@ -67,13 +67,13 @@ data class TurnParams(
         val CONNS = 4..30
         val INTERVALS = 60..3600
         const val MAX_URLS = 5
-        private val WL_VERSION = Regex("""\d{8}-[0-9a-f]{6}""")
+        private val DIRECT_VERSION = Regex("""\d{8}-[0-9a-f]{6}""")
         private val gson = Gson()
 
         /**
          * Reads the `Tropa-Turn` header: a JSON object, plain or `base64:<JSON>` (the way of
          * `Tropa-Checks`). Another `v` than 1 or no usable `server` makes the whole header unusable;
-         * unknown keys are ignored, numbers moved into their ranges, a bad `mode`, `wg` or `wl` and
+         * unknown keys are ignored, numbers moved into their ranges, a bad `mode`, `wg` or `list` and
          * non-public addresses dropped.
          */
         fun parse(raw: String?): TurnParams? {
@@ -87,8 +87,8 @@ data class TurnParams(
                 wg = json.string("wg")?.takeIf { hostPort(it) != null },
                 conns = json.number("conns", CONNS) ?: DEFAULT_CONNS,
                 udp = json.get("udp")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true,
-                wl = json.string("wl")?.lowercase()?.takeIf { WL_VERSION.matches(it) },
-                whitelistUrls = json.urls("whitelistUrls"),
+                list = json.string("list")?.lowercase()?.takeIf { DIRECT_VERSION.matches(it) },
+                domesticUrls = json.urls("domesticUrls"),
                 foreignUrls = json.urls("foreignUrls"),
                 controlUrls = json.urls("controlUrls"),
                 returnIntervalSec = json.number("returnIntervalSec", INTERVALS),
@@ -107,7 +107,7 @@ data class TurnParams(
 
         /**
          * What to store after a subscription download. [fetched] false (the server did not answer,
-         * which under a white list is the normal case) keeps [stored] as it is; a good answer
+         * which in a limited network is the normal case) keeps [stored] as it is; a good answer
          * without the header erases it. The result is the new stored JSON and whether it changed.
          */
         fun next(fetched: Boolean, header: String?, stored: String?): Pair<String?, Boolean> {

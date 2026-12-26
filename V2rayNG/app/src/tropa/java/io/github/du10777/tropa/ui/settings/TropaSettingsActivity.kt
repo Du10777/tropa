@@ -79,7 +79,7 @@ class TropaSettingsActivity : BaseComponentActivity() {
     private var roamingStop by mutableStateOf(Roaming.stopTraffic)
     private var checksSummary by mutableStateOf<Int?>(null)
 
-    /** The white-list bypass row: shown when the server of the connection sends Tropa-Turn (design §6, §8 п. 3). */
+    /** The TURN bypass row: shown when the server of the connection sends Tropa-Turn (design §6, §8 п. 3). */
     private var turnRow by mutableStateOf(turnBypassRow(TurnBypass.params() != null, TurnBypass.enabled))
 
     override fun onResume() {

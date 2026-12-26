@@ -16,33 +16,33 @@ import java.net.URI
 import java.util.concurrent.TimeUnit
 
 /**
- * The white list of the bypass (design §1а): subnets in `wl.dat` (a geoip.dat with the one code
- * `WL`, read by Xray as `ext:wl.dat:wl`) and domains in `wl-domains.txt`, one per line.
+ * The direct list of the bypass (design §1а): subnets in `direct.dat` (a geoip.dat with the one code
+ * `DIRECT`, read by Xray as `ext:direct.dat:direct`) and domains in `direct-domains.txt`, one per line.
  *
- * Two copies: the one built into the APK (`assets/tropa_wl/`, with its version in `version.txt`)
+ * Two copies: the one built into the APK (`assets/tropa_direct/`, with its version in `version.txt`)
  * and the one downloaded from the connection's server next to the subscription
- * (`filesDir/wl/`). The newer of the two wins (by the date of the version `YYYYMMDD-xxxxxx`; on the
- * same date the downloaded one). The winner's `wl.dat` is copied into Xray's asset folder, where
+ * (`filesDir/direct/`). The newer of the two wins (by the date of the version `YYYYMMDD-xxxxxx`; on the
+ * same date the downloaded one). The winner's `direct.dat` is copied into Xray's asset folder, where
  * the `ext:` rule finds it. A download is checked (size, the geoip.dat structure, the lower bounds
  * of the server: 10 000 subnets and 300 domains) and only then replaces the previous one.
  */
-object TurnWhitelist {
-    private const val TAG = "TropaWhitelist"
-    const val ASSET_DIR = "tropa_wl"
-    const val DOMAINS = "wl-domains.txt"
+object TurnDirectList {
+    private const val TAG = "TropaDirectList"
+    const val ASSET_DIR = "tropa_direct"
+    const val DOMAINS = "direct-domains.txt"
     const val VERSION_FILE = "version.txt"
-    const val CODE = "WL"
+    const val CODE = "DIRECT"
     const val MIN_SUBNETS = 10_000
     const val MIN_DOMAINS = 300
     private const val MAX_DAT_BYTES = 8L * 1024 * 1024
     private const val MAX_DOMAINS_BYTES = 2L * 1024 * 1024
-    private const val INSTALLED_VERSION = "wl.dat.version"
+    private const val INSTALLED_VERSION = "direct.dat.version"
     private val VERSION = Regex("""(\d{8})-[0-9a-f]{6}""")
     private val DOMAIN = Regex("""[a-z0-9_]([a-z0-9_-]{0,62})(\.[a-z0-9_]([a-z0-9_-]{0,62}))+""")
 
     enum class Source { BUILT_IN, DOWNLOADED }
 
-    /** The list in use: where it comes from, its version and domains (subnets stay in `wl.dat`). */
+    /** The list in use: where it comes from, its version and domains (subnets stay in `direct.dat`). */
     data class Active(val source: Source, val version: String?, val domains: List<String>, val hasDat: Boolean)
 
     // ---- pure parts (unit-tested) ----
@@ -82,7 +82,7 @@ object TurnWhitelist {
 
     /**
      * Whether the downloaded pair is the one [version] names: the server's version is the date plus
-     * the first 6 hex of sha256(`wl.dat` + "\n" + `wl-domains.txt`) (conductor `whitelist.version_of`).
+     * the first 6 hex of sha256(`direct.dat` + "\n" + `direct-domains.txt`) (conductor `version_of`).
      * The two files come in two requests, so a list update on the server between them gives a mixed
      * pair; it is not taken (report 30b п. 10).
      */
@@ -95,8 +95,8 @@ object TurnWhitelist {
     }
 
     /**
-     * Subnets of the code `WL` in a geoip.dat, checked byte by byte: every CIDR has a 4- or 16-byte
-     * address and a prefix within its length. Null when the file is damaged, has no `WL` or fewer
+     * Subnets of the code `DIRECT` in a geoip.dat, checked byte by byte: every CIDR has a 4- or 16-byte
+     * address and a prefix within its length. Null when the file is damaged, has no `DIRECT` or fewer
      * than [min] subnets.
      */
     fun checkDat(data: ByteArray, min: Int = MIN_SUBNETS): Int? {
@@ -134,7 +134,7 @@ object TurnWhitelist {
         if (prefix !in 0..bits) error("bad prefix")
     }
 
-    /** The domains of `wl-domains.txt` (blank lines and `#` comments skipped); null when a line is not a domain or fewer than [min]. */
+    /** The domains of `direct-domains.txt` (blank lines and `#` comments skipped); null when a line is not a domain or fewer than [min]. */
     fun parseDomains(text: String, min: Int = MIN_DOMAINS): List<String>? {
         if (text.length > MAX_DOMAINS_BYTES) return null
         val result = LinkedHashSet<String>()
@@ -158,14 +158,14 @@ object TurnWhitelist {
 
     // ---- files on the phone ----
 
-    private fun downloadDir(context: Context) = File(context.filesDir, "wl")
+    private fun downloadDir(context: Context) = File(context.filesDir, "direct")
 
     private fun builtInVersion(context: Context): String? =
         runCatching { context.assets.open("$ASSET_DIR/$VERSION_FILE").use { it.readBytes().toString(Charsets.UTF_8).trim() } }.getOrNull()
 
     private fun downloadedVersion(context: Context): String? {
         val dir = downloadDir(context)
-        if (!File(dir, TurnConfig.WL_DAT).isFile || !File(dir, DOMAINS).isFile) return null
+        if (!File(dir, TurnConfig.DIRECT_DAT).isFile || !File(dir, DOMAINS).isFile) return null
         return runCatching { File(dir, VERSION_FILE).readText().trim() }.getOrNull()?.takeIf { dateOf(it) != null }
     }
 
@@ -177,7 +177,7 @@ object TurnWhitelist {
     }
 
     /**
-     * The list for a bypass config: picks the newer copy and puts its `wl.dat` into Xray's asset
+     * The list for a bypass config: picks the newer copy and puts its `direct.dat` into Xray's asset
      * folder (only when it changed). A copy that fails to read falls back to the built-in one.
      */
     @Synchronized
@@ -188,24 +188,24 @@ object TurnWhitelist {
             val dir = downloadDir(context)
             val active = runCatching {
                 val domains = parseDomains(File(dir, DOMAINS).readText()) ?: error("bad domains")
-                Active(Source.DOWNLOADED, downloaded, domains, placeDat(context, downloaded!!) { File(dir, TurnConfig.WL_DAT).readBytes() })
+                Active(Source.DOWNLOADED, downloaded, domains, placeDat(context, downloaded!!) { File(dir, TurnConfig.DIRECT_DAT).readBytes() })
             }.getOrNull()
             if (active != null) return active
-            LogUtil.w(TAG, "the downloaded white list does not read, the built-in one applies")
+            LogUtil.w(TAG, "the downloaded direct list does not read, the built-in one applies")
         }
         val domains = runCatching {
             context.assets.open("$ASSET_DIR/$DOMAINS").use { parseDomains(it.readBytes().toString(Charsets.UTF_8)) }
         }.getOrNull().orEmpty()
         val hasDat = builtIn != null && runCatching {
-            placeDat(context, builtIn) { context.assets.open("$ASSET_DIR/${TurnConfig.WL_DAT}").use { it.readBytes() } }
+            placeDat(context, builtIn) { context.assets.open("$ASSET_DIR/${TurnConfig.DIRECT_DAT}").use { it.readBytes() } }
         }.getOrDefault(false)
         return Active(Source.BUILT_IN, builtIn, domains, hasDat)
     }
 
-    /** Copies `wl.dat` of [version] into Xray's asset folder unless it is already there; true when it is there and valid. */
+    /** Copies `direct.dat` of [version] into Xray's asset folder unless it is already there; true when it is there and valid. */
     private fun placeDat(context: Context, version: String, read: () -> ByteArray): Boolean {
         val assets = File(Utils.userAssetPath(context))
-        val target = File(assets, TurnConfig.WL_DAT)
+        val target = File(assets, TurnConfig.DIRECT_DAT)
         val marker = File(assets, INSTALLED_VERSION)
         if (target.isFile && runCatching { marker.readText().trim() }.getOrNull() == version) return true
         val data = read()
@@ -230,7 +230,7 @@ object TurnWhitelist {
         val current = currentVersion(context)
         if (!shouldDownload(serverVersion, current, builtInVersion(context))) return false
         if (!retryDue(failedAt[serverVersion ?: return false], System.currentTimeMillis())) return false
-        val datUrl = fileUrl(subscriptionUrl, TurnConfig.WL_DAT) ?: return false
+        val datUrl = fileUrl(subscriptionUrl, TurnConfig.DIRECT_DAT) ?: return false
         val domainsUrl = fileUrl(subscriptionUrl, DOMAINS) ?: return false
         val problem = try {
             var client = client(viaTunnel)
@@ -248,16 +248,16 @@ object TurnWhitelist {
             val domains = parseDomains(domainsText)
             when {
                 !pairMatches(serverVersion, dat, domainsBytes) -> "the pair does not match version $serverVersion (updated between the requests?)"
-                subnets == null -> "wl.dat is damaged or has fewer than $MIN_SUBNETS subnets"
-                domains == null -> "wl-domains.txt is damaged or has fewer than $MIN_DOMAINS domains"
+                subnets == null -> "direct.dat is damaged or has fewer than $MIN_SUBNETS subnets"
+                domains == null -> "direct-domains.txt is damaged or has fewer than $MIN_DOMAINS domains"
                 else -> {
                     val dir = downloadDir(context).apply { mkdirs() }
                     // The version goes last: until it is there, the old pair (or the built-in one) stays in use.
                     File(dir, VERSION_FILE).delete()
-                    writeAtomically(File(dir, TurnConfig.WL_DAT), dat)
+                    writeAtomically(File(dir, TurnConfig.DIRECT_DAT), dat)
                     writeAtomically(File(dir, DOMAINS), domainsText.toByteArray())
                     writeAtomically(File(dir, VERSION_FILE), serverVersion!!.toByteArray())
-                    log(connection, true, "white list $serverVersion: $subnets subnets, ${domains.size} domains${if (viaTunnel) ", through the tunnel" else ""}")
+                    log(connection, true, "direct list $serverVersion: $subnets subnets, ${domains.size} domains${if (viaTunnel) ", through the tunnel" else ""}")
                     null
                 }
             }
@@ -266,7 +266,7 @@ object TurnWhitelist {
         }
         if (problem != null) {
             failedAt[serverVersion!!] = System.currentTimeMillis()
-            log(connection, false, "white list $serverVersion not taken ($problem), ${current ?: "built-in"} stays")
+            log(connection, false, "direct list $serverVersion not taken ($problem), ${current ?: "built-in"} stays")
             return false
         }
         return true
@@ -315,7 +315,7 @@ object TurnWhitelist {
     private fun log(connection: String, ok: Boolean, detail: String) {
         ConnectionLog.append(
             AngApplication.application,
-            ProbeEvent(System.currentTimeMillis(), "whitelist", connection, null, "", ok = ok, detail = detail),
+            ProbeEvent(System.currentTimeMillis(), "limited", connection, null, "", ok = ok, detail = detail),
         )
     }
 

@@ -9,7 +9,7 @@ import java.util.Base64
 
 class TurnParamsTest {
     /** What the Kazan conductor 1.12.0 sends (report 15), as base64 like the server does. */
-    private val kazan = """{"v":1,"mode":"srtp","server":"89.19.220.75:56020","wg":"127.0.0.1:9000","conns":16,"wl":"20261224-d0e5e4"}"""
+    private val kazan = """{"v":1,"mode":"srtp","server":"89.19.220.75:56020","wg":"127.0.0.1:9000","conns":16,"list":"20261224-d0e5e4"}"""
     private fun b64(text: String) = "base64:" + Base64.getEncoder().encodeToString(text.toByteArray())
 
     @Test
@@ -20,17 +20,17 @@ class TurnParamsTest {
         assertEquals("srtp", plain.mode)
         assertEquals("127.0.0.1:9000", plain.wg)
         assertEquals(16, plain.conns)
-        assertEquals("20261224-d0e5e4", plain.wl)
+        assertEquals("20261224-d0e5e4", plain.list)
         assertFalse(plain.udp)
-        assertNull(plain.whitelistUrls)
+        assertNull(plain.domesticUrls)
     }
 
     @Test
     fun `numbers go into their ranges, unknown keys and bad values are dropped`() {
         val p = TurnParams.parse(
             """{"server":"89.19.220.75:56020","conns":100,"returnIntervalSec":5,"screenOffReturnSec":99999,"mode":"quic",
-               "wg":"nonsense","wl":"latest","udp":true,"future":{"x":1},
-               "whitelistUrls":["https://ya.ru","http://192.168.1.1/","https://ya.ru","ftp://x.ru"],
+               "wg":"nonsense","list":"latest","udp":true,"future":{"x":1},
+               "domesticUrls":["https://ya.ru","http://192.168.1.1/","https://ya.ru","ftp://x.ru"],
                "foreignUrls":["https://a.com","https://b.com","https://c.com","https://d.com","https://e.com","https://f.com"],
                "controlUrls":[]}""",
         )!!
@@ -39,9 +39,9 @@ class TurnParamsTest {
         assertEquals(3600, p.screenOffReturnSec)
         assertEquals("srtp", p.mode)
         assertNull(p.wg)
-        assertNull(p.wl)
+        assertNull(p.list)
         assertTrue(p.udp)
-        assertEquals(listOf("https://ya.ru"), p.whitelistUrls)
+        assertEquals(listOf("https://ya.ru"), p.domesticUrls)
         assertEquals(5, p.foreignUrls!!.size)
         assertNull(p.controlUrls)
         assertEquals(4, TurnParams.parse("""{"server":"1.2.3.4:5","conns":1}""")!!.conns)
@@ -87,25 +87,25 @@ class TurnParamsTest {
     }
 
     @Test
-    fun `a refresh takes a newer white list version and a new server of the header (stand 32e)`() {
+    fun `a refresh takes a newer direct list version and a new server of the header (stand 32e)`() {
         // Under the old stored value (the version the pair check refused), the next download brings another
         // version and another server: both must be stored, as in Connections.refresh -> saveServerTurn.
         val stored = TurnParams.parse(kazan.replace("20261224-d0e5e4", "20261227-ffffff"))!!.toJson()
         val (byVersion, versionChanged) = TurnParams.next(fetched = true, header = b64(kazan.replace("20261224-d0e5e4", "20261227-56da64")), stored = stored)
         assertTrue(versionChanged)
-        assertEquals("20261227-56da64", TurnParams.fromJson(byVersion)!!.wl)
+        assertEquals("20261227-56da64", TurnParams.fromJson(byVersion)!!.list)
         val (byServer, serverChanged) = TurnParams.next(fetched = true, header = kazan.replace("89.19.220.75", "89.19.220.76"), stored = stored)
         assertTrue(serverChanged)
         assertEquals("89.19.220.76:56020", TurnParams.fromJson(byServer)!!.server)
     }
 
     @Test
-    fun `the log line names the white list in use and the server's only when it differs (stand 32e)`() {
+    fun `the log line names the direct list in use and the server's only when it differs (stand 32e)`() {
         val offered = TurnParams.parse(kazan.replace("20261224-d0e5e4", "20261227-ffffff"))!!
-        assertTrue(offered.describe("20261224-d0e5e4").contains("white list 20261224-d0e5e4 (server offers 20261227-ffffff)"))
+        assertTrue(offered.describe("20261224-d0e5e4").contains("direct list 20261224-d0e5e4 (server offers 20261227-ffffff)"))
         val same = TurnParams.parse(kazan)!!
-        assertTrue(same.describe("20261224-d0e5e4").endsWith("white list 20261224-d0e5e4"))
-        assertTrue(same.describe().contains("white list 20261224-d0e5e4"))
+        assertTrue(same.describe("20261224-d0e5e4").endsWith("direct list 20261224-d0e5e4"))
+        assertTrue(same.describe().contains("direct list 20261224-d0e5e4"))
     }
 
     @Test

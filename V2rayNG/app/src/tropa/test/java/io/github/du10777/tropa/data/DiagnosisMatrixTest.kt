@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-/** The verdict matrix of Diagnosis v2 on stand-in probes: white lists against everything that looks like one. */
+/** The verdict matrix of Diagnosis v2 on stand-in probes: limited networks against everything that looks like one. */
 class DiagnosisMatrixTest {
     private val vless = Node(
         tag = "proxy", name = "Kazan", protocol = "VLESS", address = "node.example.com:443", transport = "xhttp, tls",
@@ -45,7 +45,7 @@ class DiagnosisMatrixTest {
         return resources.associateWith { r ->
             when (r.group) {
                 Group.SERVER -> server
-                Group.WHITELIST -> if (markersLeft-- > 0) up else rest
+                Group.DOMESTIC -> if (markersLeft-- > 0) up else rest
                 Group.DIRECT -> direct
                 Group.FOREIGN -> if (foreignLeft-- > 0) up else rest
                 Group.CONTROL -> control
@@ -60,7 +60,7 @@ class DiagnosisMatrixTest {
     fun `the probe set has every group`() {
         val groups = resources.groupingBy { it.group }.eachCount()
         assertEquals(1, groups[Group.SERVER])
-        assertEquals(6, groups[Group.WHITELIST])
+        assertEquals(6, groups[Group.DOMESTIC])
         assertEquals(1, groups[Group.DIRECT]) // the four default direct sites are markers already
         assertEquals(8, groups[Group.FOREIGN])
         assertEquals(1, groups[Group.CONTROL])
@@ -73,47 +73,47 @@ class DiagnosisMatrixTest {
         val more = Diagnosis.resources(
             emptyList(), emptyList(),
             Diagnosis.Extras(
-                whitelistUrls = listOf("https://ya.ru/", "https://www.rzd.ru/"),
+                domesticUrls = listOf("https://ya.ru/", "https://www.rzd.ru/"),
                 foreignUrls = listOf("https://github.com/", "https://www.bbc.com/"),
             ),
         )
-        assertEquals(7, more.count { it.group == Group.WHITELIST })
+        assertEquals(7, more.count { it.group == Group.DOMESTIC })
         assertEquals(9, more.count { it.group == Group.FOREIGN })
         assertEquals(0, more.count { it.group == Group.CONTROL })
     }
 
     @Test
-    fun `a white list - no servers, no foreign, two markers, VK answers`() {
+    fun `a limited network - no servers, no foreign, two markers, VK answers`() {
         val p = probes(markers = 2, rest = badTls)
-        assertEquals(Verdict.WHITELIST, verdict(p))
+        assertEquals(Verdict.LIMITED, verdict(p))
         val result = Diagnosis.Result(verdict(p), p, null)
         assertEquals(true, result.vkReachable)
         assertTrue(result.bypassPossible)
-        assertEquals(Verdict.WHITELIST, verdict(probes(markers = 6)))
+        assertEquals(Verdict.LIMITED, verdict(probes(markers = 6)))
     }
 
     @Test
-    fun `a white list without VK is shown but not bypassable`() {
+    fun `a limited network without VK is shown but not bypassable`() {
         val p = probes(markers = 3, vk = down)
-        assertEquals(Verdict.WHITELIST, verdict(p))
-        val result = Diagnosis.Result(Verdict.WHITELIST, p, null)
+        assertEquals(Verdict.LIMITED, verdict(p))
+        val result = Diagnosis.Result(Verdict.LIMITED, p, null)
         assertEquals(false, result.vkReachable)
         assertFalse(result.bypassPossible)
     }
 
     @Test
-    fun `one marker or a direct site only is a weak white list`() {
-        assertEquals(Verdict.WHITELIST_WEAK, verdict(probes(markers = 1, vk = down)))
-        assertEquals(Verdict.WHITELIST_WEAK, verdict(probes(direct = up, vk = down)))
-        assertFalse(Diagnosis.Result(Verdict.WHITELIST_WEAK, probes(markers = 1, vk = down), null).bypassPossible)
+    fun `one marker or a direct site only is a weakly limited network`() {
+        assertEquals(Verdict.LIMITED_WEAK, verdict(probes(markers = 1, vk = down)))
+        assertEquals(Verdict.LIMITED_WEAK, verdict(probes(direct = up, vk = down)))
+        assertFalse(Diagnosis.Result(Verdict.LIMITED_WEAK, probes(markers = 1, vk = down), null).bypassPossible)
         // With a VK entry answering it is the strict picture: worth the bypass.
-        assertEquals(Verdict.WHITELIST, verdict(probes(markers = 1)))
-        assertEquals(Verdict.WHITELIST, verdict(probes(direct = up)))
-        assertTrue(Diagnosis.whitelist(Verdict.WHITELIST_WEAK))
+        assertEquals(Verdict.LIMITED, verdict(probes(markers = 1)))
+        assertEquals(Verdict.LIMITED, verdict(probes(direct = up)))
+        assertTrue(Diagnosis.limited(Verdict.LIMITED_WEAK))
     }
 
     @Test
-    fun `only the servers closed is SERVERS_BLOCKED, not a white list`() {
+    fun `only the servers closed is SERVERS_BLOCKED, not a limited network`() {
         assertEquals(Verdict.SERVERS_BLOCKED, verdict(probes(markers = 6, foreign = 8, server = badTls)))
     }
 
@@ -123,7 +123,7 @@ class DiagnosisMatrixTest {
     }
 
     @Test
-    fun `one foreign site of eight is enough to rule out a white list`() {
+    fun `one foreign site of eight is enough to rule out a limited network`() {
         assertEquals(Verdict.SERVERS_BLOCKED, verdict(probes(markers = 6, foreign = 1)))
     }
 
@@ -133,10 +133,10 @@ class DiagnosisMatrixTest {
     }
 
     @Test
-    fun `only VK answering - no marker, nothing foreign - is a white list`() {
+    fun `only VK answering - no marker, nothing foreign - is a limited network`() {
         val p = probes()
-        assertEquals(Verdict.WHITELIST, verdict(p, gateway = true))
-        assertTrue(Diagnosis.Result(Verdict.WHITELIST, p, true).bypassPossible)
+        assertEquals(Verdict.LIMITED, verdict(p, gateway = true))
+        assertTrue(Diagnosis.Result(Verdict.LIMITED, p, true).bypassPossible)
         assertEquals(Verdict.NO_NETWORK, verdict(probes(vk = down), gateway = false))
     }
 
@@ -148,7 +148,7 @@ class DiagnosisMatrixTest {
     }
 
     @Test
-    fun `a Wi-Fi sign-in page is never a white list`() {
+    fun `a Wi-Fi sign-in page is never a limited network`() {
         // The portal opens every port; HTTPS with a checked certificate fails everywhere.
         val portal = probes(rest = badTls, direct = badTls, control = badTls)
         assertEquals(Verdict.NO_INTERNET, verdict(portal, gateway = true))
@@ -160,61 +160,61 @@ class DiagnosisMatrixTest {
     @Test
     fun `markers count only with a checked certificate`() {
         // TCP alone (web not asked) on a marker is not a verified marker.
-        val p = resources.associateWith { r -> if (r.group == Group.WHITELIST) tcpOnly else down }
+        val p = resources.associateWith { r -> if (r.group == Group.DOMESTIC) tcpOnly else down }
         assertEquals(Verdict.NO_INTERNET, verdict(p))
     }
 
     @Test
     fun `the summary has no addresses and counts every group`() {
-        val summary = Diagnosis.Result(Verdict.WHITELIST, probes(markers = 2, rest = badTls), null).summary()
-        assertEquals("servers 0/1, white list 2/6 (limited 4), direct 0/1, foreign 0/8 (limited 8), control 0/1, vk 2/2", summary)
+        val summary = Diagnosis.Result(Verdict.LIMITED, probes(markers = 2, rest = badTls), null).summary()
+        assertEquals("servers 0/1, domestic 2/6 (limited 4), direct 0/1, foreign 0/8 (limited 8), control 0/1, vk 2/2", summary)
         assertFalse("example" in summary)
     }
 
     @Test
-    fun `two agreeing diagnoses at least 30 s apart confirm a white list`() {
+    fun `two agreeing diagnoses at least 30 s apart confirm a limited network`() {
         val c = Confirmation()
-        assertEquals(Confirmation.State.PENDING, c.update(Verdict.WHITELIST, "cell:25020", 0))
+        assertEquals(Confirmation.State.PENDING, c.update(Verdict.LIMITED, "cell:25020", 0))
         assertEquals("confirmation 1/2", c.describe())
-        assertEquals(Confirmation.State.PENDING, c.update(Verdict.WHITELIST, "cell:25020", 10_000)) // too early
-        assertEquals(Confirmation.State.CONFIRMED, c.update(Verdict.WHITELIST, "cell:25020", 30_000))
-        assertEquals(Confirmation.State.CONFIRMED, c.update(Verdict.WHITELIST, "cell:25020", 400_000))
+        assertEquals(Confirmation.State.PENDING, c.update(Verdict.LIMITED, "cell:25020", 10_000)) // too early
+        assertEquals(Confirmation.State.CONFIRMED, c.update(Verdict.LIMITED, "cell:25020", 30_000))
+        assertEquals(Confirmation.State.CONFIRMED, c.update(Verdict.LIMITED, "cell:25020", 400_000))
         assertEquals("confirmed", c.describe())
     }
 
     @Test
-    fun `one disagreeing diagnosis drops the white list`() {
+    fun `one disagreeing diagnosis drops a limited network`() {
         val c = Confirmation()
-        c.update(Verdict.WHITELIST, "cell:25020", 0)
+        c.update(Verdict.LIMITED, "cell:25020", 0)
         assertEquals(Confirmation.State.DISAGREED, c.update(Verdict.SERVERS_BLOCKED, "cell:25020", 40_000))
         assertEquals("not confirmed", c.describe())
         assertEquals(Confirmation.State.NONE, c.update(Verdict.NO_INTERNET, "cell:25020", 80_000))
-        // A fresh start: the next white list needs two runs again.
-        assertEquals(Confirmation.State.PENDING, c.update(Verdict.WHITELIST, "cell:25020", 120_000))
-        // A weak white list does not confirm either.
-        assertEquals(Confirmation.State.DISAGREED, c.update(Verdict.WHITELIST_WEAK, "cell:25020", 160_000))
+        // A fresh start: the next limited network needs two runs again.
+        assertEquals(Confirmation.State.PENDING, c.update(Verdict.LIMITED, "cell:25020", 120_000))
+        // A weakly limited network does not confirm either.
+        assertEquals(Confirmation.State.DISAGREED, c.update(Verdict.LIMITED_WEAK, "cell:25020", 160_000))
         // A confirmed one is dropped by a disagreement too.
-        c.update(Verdict.WHITELIST, "w", 0)
-        c.update(Verdict.WHITELIST, "w", 30_000)
+        c.update(Verdict.LIMITED, "w", 0)
+        c.update(Verdict.LIMITED, "w", 30_000)
         assertEquals(Confirmation.State.DISAGREED, c.update(Verdict.SERVERS_REACHABLE, "w", 60_000))
     }
 
     @Test
     fun `another network starts the confirmation again`() {
         val c = Confirmation()
-        c.update(Verdict.WHITELIST, "cell:25020", 0)
-        assertEquals(Confirmation.State.PENDING, c.update(Verdict.WHITELIST, "wifi:abc", 60_000))
-        assertEquals(Confirmation.State.PENDING, c.update(Verdict.WHITELIST, "wifi:abc", 80_000))
-        assertEquals(Confirmation.State.CONFIRMED, c.update(Verdict.WHITELIST, "wifi:abc", 90_000))
+        c.update(Verdict.LIMITED, "cell:25020", 0)
+        assertEquals(Confirmation.State.PENDING, c.update(Verdict.LIMITED, "wifi:abc", 60_000))
+        assertEquals(Confirmation.State.PENDING, c.update(Verdict.LIMITED, "wifi:abc", 80_000))
+        assertEquals(Confirmation.State.CONFIRMED, c.update(Verdict.LIMITED, "wifi:abc", 90_000))
         c.reset()
         assertEquals(Confirmation.State.NONE, c.state)
         assertNull(c.describe())
     }
 
     @Test
-    fun `the cache holds a pending white list only until the second run`() {
-        assertEquals(Diagnosis.CONFIRM_GAP_MS, Diagnosis.holdMs(Verdict.WHITELIST, Confirmation.State.PENDING, 25_000))
-        assertEquals(Diagnosis.TTL_MS, Diagnosis.holdMs(Verdict.WHITELIST, Confirmation.State.CONFIRMED, 25_000))
+    fun `the cache holds a pending limited network only until the second run`() {
+        assertEquals(Diagnosis.CONFIRM_GAP_MS, Diagnosis.holdMs(Verdict.LIMITED, Confirmation.State.PENDING, 25_000))
+        assertEquals(Diagnosis.TTL_MS, Diagnosis.holdMs(Verdict.LIMITED, Confirmation.State.CONFIRMED, 25_000))
         assertEquals(Diagnosis.TTL_MS, Diagnosis.holdMs(Verdict.SERVERS_BLOCKED, Confirmation.State.NONE, 25_000))
         assertEquals(25_000, Diagnosis.holdMs(Verdict.NO_INTERNET, Confirmation.State.NONE, 25_000))
     }
@@ -226,7 +226,7 @@ class DiagnosisMatrixTest {
         assertTrue(Diagnosis.pauseDiagnosisDue(quietMs = 120_000, sinceLastMs = null, confirmation = none))
         assertFalse(Diagnosis.pauseDiagnosisDue(quietMs = 600_000, sinceLastMs = 200_000, confirmation = none))
         assertTrue(Diagnosis.pauseDiagnosisDue(quietMs = 600_000, sinceLastMs = 300_000, confirmation = none))
-        // A white list waiting for its confirmation gets the second run after 30 s.
+        // A limited network waiting for its confirmation gets the second run after 30 s.
         assertTrue(Diagnosis.pauseDiagnosisDue(quietMs = 600_000, sinceLastMs = 30_000, confirmation = Confirmation.State.PENDING))
         assertFalse(Diagnosis.pauseDiagnosisDue(quietMs = 600_000, sinceLastMs = 20_000, confirmation = Confirmation.State.PENDING))
         // Probes go one by one on a weak signal.

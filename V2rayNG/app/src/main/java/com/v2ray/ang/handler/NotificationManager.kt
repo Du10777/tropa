@@ -39,7 +39,7 @@ object NotificationManager {
     private var speedNotificationJob: Job? = null
     private var mNotificationManager: NotificationManager? = null
 
-    // FORK: a Tropa status line above the speed text (the white-list bypass, design §6).
+    // FORK: a Tropa status line above the speed text (the TURN bypass, design §6).
     @Volatile
     private var statusLine: String? = null
     private var speedText: String? = null

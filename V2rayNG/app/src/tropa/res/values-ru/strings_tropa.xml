@@ -365,8 +365,8 @@
     <string name="tropa_status_no_network_hint">Жду, когда появится сеть</string>
     <string name="tropa_status_offline">Нет подключения к интернету</string>
     <string name="tropa_status_offline_hint">Сеть есть, но интернет не отвечает. Жду, когда он появится</string>
-    <string name="tropa_status_whitelist">Вы в зоне белых списков</string>
-    <string name="tropa_status_whitelist_hint">Открываются только разрешённые сайты. Переподключаюсь… попытка %1$d, следующая через %2$d с</string>
+    <string name="tropa_status_limited">Вы в зоне белых списков</string>
+    <string name="tropa_status_limited_hint">Открываются только разрешённые сайты. Переподключаюсь… попытка %1$d, следующая через %2$d с</string>
     <string name="tropa_status_blocked">Серверы заблокированы</string>
     <string name="tropa_status_blocked_hint">Интернет работает, но все серверы недоступны. Запросите у администратора новую ссылку. Попытка %1$d, следующая через %2$d с</string>
     <string name="tropa_status_reachable">Серверы доступны, подключаюсь…</string>
@@ -378,7 +378,7 @@
     <string name="tropa_log_unreachable">Сервер напрямую</string>
     <string name="tropa_diag_no_network">нет сети</string>
     <string name="tropa_diag_no_internet">нет интернета</string>
-    <string name="tropa_diag_whitelist">белые списки</string>
+    <string name="tropa_diag_limited">белые списки</string>
     <string name="tropa_diag_servers_blocked">серверы заблокированы</string>
     <string name="tropa_diag_servers_reachable">серверы доступны</string>
     <string name="tropa_checks_upload_hint">Обычно хватает проверки скорости скачивания. Включите, если важна и скорость отправки (видеозвонки, выгрузка файлов). Удваивает тест-трафик.</string>
@@ -448,7 +448,7 @@
     <string name="tropa_checks_saved_clamped">Сохранено. Значения вне допустимых границ приведены к ним</string>
     <string name="tropa_energy_slider_percent">Заряд</string>
     <string name="tropa_energy_slider_hours">Время</string>
-    <!-- Обход белых списков через звонки VK (design §6) -->
+    <!-- Обход через звонки VK (design §6) -->
     <string name="tropa_bypass_title">Обход белых списков</string>
     <string name="tropa_bypass_hint">Если обычные серверы закрыты белыми списками, связь идёт через звонки VK. Скорость ниже.</string>
     <string name="tropa_bypass_unsupported">Сервер этого подключения не поддерживает обход</string>

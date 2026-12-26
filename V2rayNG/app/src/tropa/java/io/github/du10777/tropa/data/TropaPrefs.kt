@@ -108,7 +108,7 @@ object TropaPrefs {
         MmkvManager.encodeSettings(SERVER_DNS + connectionId, value.orEmpty())
     }
 
-    /** The white-list bypass a connection's server announced (`Tropa-Turn`, [TurnParams] JSON), null without it. */
+    /** The TURN bypass a connection's server announced (`Tropa-Turn`, [TurnParams] JSON), null without it. */
     fun serverTurn(connectionId: String): String? = MmkvManager.decodeSettingsString(SERVER_TURN + connectionId)?.takeIf { it.isNotEmpty() }
 
     fun setServerTurn(connectionId: String, value: String?) {

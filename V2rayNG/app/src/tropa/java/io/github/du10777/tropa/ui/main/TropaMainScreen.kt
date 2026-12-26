@@ -439,14 +439,14 @@ private fun StatusBlock(state: MainUiState, onCaptcha: () -> Unit = {}, onClick:
                 val wait = ((watch.nextRetryAt - now) / 1000).coerceAtLeast(0).toInt()
                 // What the diagnosis found tells the person more than "no connection".
                 val (titleRes, hintRes) = when (watch.diagnosis) {
-                    "WHITELIST", "WHITELIST_WEAK" -> R.string.tropa_status_whitelist to R.string.tropa_status_whitelist_hint
+                    "LIMITED", "LIMITED_WEAK" -> R.string.tropa_status_limited to R.string.tropa_status_limited_hint
                     "SERVERS_BLOCKED" -> R.string.tropa_status_blocked to R.string.tropa_status_blocked_hint
                     "SERVERS_REACHABLE" -> R.string.tropa_status_reachable to R.string.tropa_status_reachable_hint
                     else -> R.string.tropa_status_no_server to R.string.tropa_status_no_server_hint
                 }
                 title = stringResource(titleRes)
-                // The bypass did not start (VK silent): the white-list title with the reason, as in BYPASS_FAILED (design §4).
-                hint = if (watch.bypassError != null && titleRes == R.string.tropa_status_whitelist) {
+                // The bypass did not start (VK silent): the limited-network title with the reason, as in BYPASS_FAILED (design §4).
+                hint = if (watch.bypassError != null && titleRes == R.string.tropa_status_limited) {
                     stringResource(R.string.tropa_status_bypass_failed_hint, bypassReason(watch.bypassError), wait)
                 } else {
                     stringResource(hintRes, watch.attempt, wait)
@@ -473,7 +473,7 @@ private fun StatusBlock(state: MainUiState, onCaptcha: () -> Unit = {}, onClick:
                 hint = stringResource(if (watch.pause == TropaWatchdog.PAUSE_ROAMING) R.string.tropa_status_paused_roaming else R.string.tropa_status_paused_weak)
             }
 
-            // The bypass of white lists (design §6).
+            // The TURN bypass (design §6).
             WatchPhase.BYPASS_STARTING -> {
                 title = stringResource(R.string.tropa_status_connecting)
                 hint = stringResource(R.string.tropa_status_bypass_starting_hint)
@@ -486,7 +486,7 @@ private fun StatusBlock(state: MainUiState, onCaptcha: () -> Unit = {}, onClick:
 
             WatchPhase.BYPASS_FAILED -> {
                 val wait = ((watch.bypassRetryAt - now) / 1000).coerceAtLeast(0).toInt()
-                title = stringResource(R.string.tropa_status_whitelist)
+                title = stringResource(R.string.tropa_status_limited)
                 hint = stringResource(R.string.tropa_status_bypass_failed_hint, bypassReason(watch.bypassError), wait)
             }
 

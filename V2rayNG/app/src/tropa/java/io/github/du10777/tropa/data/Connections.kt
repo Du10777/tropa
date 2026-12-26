@@ -205,7 +205,7 @@ object Connections {
         MmkvManager.encodeSubscription(id, item)
         saveHeaders(id, fetched.headers)
         TropaPrefs.setSubscriptionHash(id, bodyHash(fetched.body))
-        updateWhitelist(id, item.url)
+        updateDirectList(id, item.url)
         return AddResult.Added(id)
     }
 
@@ -239,7 +239,7 @@ object Connections {
         val item = MmkvManager.decodeSubscription(id) ?: return Refresh.FAILED
         if (item.url.isEmpty()) return Refresh.FAILED
         val fetched = try {
-            // In the white-list bypass the server is reachable only through the tunnel (VK call TURN).
+            // In the TURN bypass the server is reachable only through the tunnel (VK call TURN).
             SubscriptionFetcher.fetch(item.url, viaTunnel = TurnBypass.active)
         } catch (e: Exception) {
             LogUtil.e(TAG, "Failed to refresh subscription", e)
@@ -254,7 +254,7 @@ object Connections {
         fetched.headers["profile-update-interval"]?.let { item.updateInterval = updateIntervalMinutes(it) }
         MmkvManager.encodeSubscription(id, item)
         saveHeaders(id, fetched.headers)
-        updateWhitelist(id, item.url)
+        updateDirectList(id, item.url)
         return if (same) Refresh.UNCHANGED else Refresh.UPDATED
     }
 
@@ -273,8 +273,8 @@ object Connections {
     }
 
     /**
-     * The white-list bypass (`Tropa-Turn`): stored per connection for the bypass controller. Only a
-     * good answer gets here, so a failed download (the usual thing under a white list) keeps what
+     * The TURN bypass (`Tropa-Turn`): stored per connection for the bypass controller. Only a
+     * good answer gets here, so a failed download (the usual thing in a limited network) keeps what
      * was stored; an answer without the header erases it. A change goes into the log, without secrets.
      */
     private fun saveServerTurn(id: String, header: String?) {
@@ -287,18 +287,18 @@ object Connections {
             ProbeEvent(
                 System.currentTimeMillis(), "turn", MmkvManager.decodeSubscription(id)?.remarks.orEmpty(), null, "",
                 ok = turn != null || header.isNullOrBlank(),
-                detail = turn?.let { "the server offers the white-list bypass: ${it.describe()}" }
-                    ?: if (header.isNullOrBlank()) "the server offers no white-list bypass" else "unusable Tropa-Turn header",
+                detail = turn?.let { "the server offers the TURN bypass: ${it.describe()}" }
+                    ?: if (header.isNullOrBlank()) "the server offers no TURN bypass" else "unusable Tropa-Turn header",
             ),
         )
     }
 
-    /** A newer white list of the server (its version is in `Tropa-Turn`) is downloaded next to the subscription. */
-    private fun updateWhitelist(id: String, url: String) {
+    /** A newer direct list of the server (its version is in `Tropa-Turn`) is downloaded next to the subscription. */
+    private fun updateDirectList(id: String, url: String) {
         val turn = TurnParams.fromJson(TropaPrefs.serverTurn(id)) ?: return
         runCatching {
-            TurnWhitelist.updateIfNeeded(turn.wl, url, MmkvManager.decodeSubscription(id)?.remarks.orEmpty(), viaTunnel = TurnBypass.active)
-        }.onFailure { LogUtil.e(TAG, "White list update failed", it) }
+            TurnDirectList.updateIfNeeded(turn.list, url, MmkvManager.decodeSubscription(id)?.remarks.orEmpty(), viaTunnel = TurnBypass.active)
+        }.onFailure { LogUtil.e(TAG, "Direct list update failed", it) }
     }
 
     /** DNS through the tunnel (`Tropa-Dns`): the next core start takes it; a change goes into the log. */

@@ -2,7 +2,7 @@ package io.github.du10777.tropa.service
 
 import io.github.du10777.tropa.data.TurnParams
 import io.github.du10777.tropa.data.TurnStart
-import io.github.du10777.tropa.data.TurnWhitelist
+import io.github.du10777.tropa.data.TurnDirectList
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -82,7 +82,7 @@ class BypassMachineTest {
     }
 
     @Test
-    fun `entry needs a confirmed strict white list, the switch and Tropa-Turn`() {
+    fun `entry needs a confirmed strict limited network, the switch and Tropa-Turn`() {
         assertTrue(m.shouldEnter(bypassPossible = true, confirmed = true))
         assertFalse(m.shouldEnter(bypassPossible = true, confirmed = false))
         assertFalse(m.shouldEnter(bypassPossible = false, confirmed = true))
@@ -94,7 +94,7 @@ class BypassMachineTest {
     }
 
     @Test
-    fun `silent VK under a white list is named on the screen only where the bypass would apply (stand 32e)`() {
+    fun `silent VK in a limited network is named on the screen only where the bypass would apply (stand 32e)`() {
         assertEquals("network", m.refusal(vkSilent = true))
         assertNull(m.refusal(vkSilent = false))
         port.enabled = false
@@ -323,7 +323,7 @@ class BypassMachineTest {
         val wait = step()
         assertEquals(BypassMachine.Phase.CAPTCHA, m.phase)
         assertTrue(wait is BypassMachine.Outcome.Stay && wait.waitMs <= 60_000, "wait $wait")
-        // The switch-off of the white lists: the usual server answers from now on.
+        // The limits switched off: the usual server answers from now on.
         port.usual = "node-1"
         var waited = 0L
         var outcome: BypassMachine.Outcome = wait
@@ -648,10 +648,10 @@ class BypassMachineTest {
     }
 
     @Test
-    fun `a failed white-list download is retried only after 30 min`() {
-        assertTrue(TurnWhitelist.retryDue(null, clock))
-        assertFalse(TurnWhitelist.retryDue(clock, clock + TurnWhitelist.RETRY_AFTER_MS - 1))
-        assertTrue(TurnWhitelist.retryDue(clock, clock + TurnWhitelist.RETRY_AFTER_MS))
-        assertTrue(TurnWhitelist.retryDue(clock, clock - 1))
+    fun `a failed direct-list download is retried only after 30 min`() {
+        assertTrue(TurnDirectList.retryDue(null, clock))
+        assertFalse(TurnDirectList.retryDue(clock, clock + TurnDirectList.RETRY_AFTER_MS - 1))
+        assertTrue(TurnDirectList.retryDue(clock, clock + TurnDirectList.RETRY_AFTER_MS))
+        assertTrue(TurnDirectList.retryDue(clock, clock - 1))
     }
 }

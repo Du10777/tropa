@@ -10,7 +10,7 @@ import io.github.du10777.tropa.data.TropaPrefs
 import io.github.du10777.tropa.data.TurnConfig
 import io.github.du10777.tropa.data.TurnParams
 import io.github.du10777.tropa.data.TurnStart
-import io.github.du10777.tropa.data.TurnWhitelist
+import io.github.du10777.tropa.data.TurnDirectList
 import libv2ray.Libv2ray
 import java.io.File
 import java.net.DatagramSocket
@@ -18,7 +18,7 @@ import java.net.InetAddress
 import java.security.SecureRandom
 
 /**
- * The white-list bypass controller (design §1, §1а, §5): the parts the watchdog (stage 5) calls.
+ * The TURN bypass controller (design §1, §1а, §5): the parts the watchdog (stage 5) calls.
  *
  * - [enter]: starts the `tropa_turn` wrapper (VK call TURN to the server, a local UDP port for
  *   Xray's WireGuard) unless it already runs, then restarts Xray with the bypass config.
@@ -45,7 +45,7 @@ object TurnBypass {
     val active: Boolean
         get() = MmkvManager.decodeSettingsBool(ACTIVE, false)
 
-    /** The switch "Обход белых списков" (В2): on by default, shared by all connections; off = no bypass. */
+    /** The bypass switch (`tropa_bypass_title`, В2): on by default, shared by all connections; off = no bypass. */
     var enabled: Boolean
         get() = MmkvManager.decodeSettingsBool(ENABLED, true)
         set(value) {
@@ -126,7 +126,7 @@ object TurnBypass {
             error = start(params, newPort())
         }
         // The list that works (built-in or downloaded), not the one the server offers (stand 32e).
-        val inUse = runCatching { TurnWhitelist.currentVersion() }.getOrNull()
+        val inUse = runCatching { TurnDirectList.currentVersion() }.getOrNull()
         log("start", error == null, error?.let { "the VK TURN wrapper did not start: $it" } ?: "VK TURN wrapper starts (${params.describe(inUse)})")
         return error
     }
@@ -201,7 +201,7 @@ object TurnBypass {
         if (!active) return config
         val params = params() ?: return config
         val wg = wireGuard(params) ?: return config
-        val list = runCatching { TurnWhitelist.install() }.onFailure { LogUtil.e(TAG, "white list install failed", it) }.getOrNull()
+        val list = runCatching { TurnDirectList.install() }.onFailure { LogUtil.e(TAG, "direct list install failed", it) }.getOrNull()
         return TurnConfig.build(config, wg, port(), list?.domains.orEmpty(), list?.hasDat == true)
     }
 

@@ -28,13 +28,13 @@ enum class WatchPhase {
     /** Roaming in a country the user has not agreed to: traffic through Tropa is stopped, the VPN stays up. */
     ROAMING,
 
-    /** A confirmed white list: the bypass through VK calls starts (design §3). */
+    /** A confirmed limited network: the bypass through VK calls starts (design §3). */
     BYPASS_STARTING,
 
-    /** Data goes through VK calls (the white-list bypass). */
+    /** Data goes through VK calls (the TURN bypass). */
     BYPASS,
 
-    /** A confirmed white list, the bypass did not come up (WatchState.bypassError, retry at bypassRetryAt). */
+    /** A confirmed limited network, the bypass did not come up (WatchState.bypassError, retry at bypassRetryAt). */
     BYPASS_FAILED,
 
     /** VK asks for a captcha (design §3а): new guests after 2/5/10/30 min, or the person answers. */
@@ -123,7 +123,7 @@ data class WatchState(
     val wifiAsk: String? = null,
     /**
      * The wrapper's error kind in BYPASS_FAILED / BYPASS_CAPTCHA: captcha | network | quota | server | link | port;
-     * in NO_SERVER under a strict white list `network` when the bypass did not start because VK is silent.
+     * in NO_SERVER in a strictly limited network `network` when the bypass did not start because VK is silent.
      */
     val bypassError: String? = null,
     /** When the bypass tries again by itself (BYPASS_FAILED, BYPASS_CAPTCHA), 0 = not planned. */

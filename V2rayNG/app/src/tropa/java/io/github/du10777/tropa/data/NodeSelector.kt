@@ -16,7 +16,7 @@ package io.github.du10777.tropa.data
  * recent measurements decide and a server idle for a week starts fresh. The clock is injected so
  * the window is testable.
  *
- * The tunnel of the white-list bypass ([TurnConfig.TAG]) is checked through the same history (its
+ * The tunnel of the TURN bypass ([TurnConfig.TAG]) is checked through the same history (its
  * exit is shown), but it is never a choice of the usual switching: it carries traffic only while
  * the bypass is on, and the wrapper kept for 3 min after a return must not look like a faster server.
  */
