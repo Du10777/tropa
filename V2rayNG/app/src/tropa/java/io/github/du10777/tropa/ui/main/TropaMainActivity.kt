@@ -307,6 +307,8 @@ class TropaMainActivity : HelperBaseComponentActivity() {
         } else {
             LauncherManager.stopService(this)
         }
+        // A dead service never answers the stop: the switch must not stay on (stand 32d, T10).
+        viewModel.checkAlive()
     }
 
     private fun showDetails() {

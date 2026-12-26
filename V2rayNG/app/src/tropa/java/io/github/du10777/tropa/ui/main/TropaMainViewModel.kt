@@ -166,8 +166,17 @@ class TropaMainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onResumed() {
         reload()
-        monitor.requestState()
+        checkAlive()
         lookForUpdate()
+    }
+
+    /** Asks the service; silence turns a stale "connected" into "disconnected" (a killed `:daemon`). */
+    fun checkAlive() {
+        monitor.requestState()
+        viewModelScope.launch {
+            delay(SILENCE_TIMEOUT_MS)
+            monitor.resolveSilence()
+        }
     }
 
     /** Once a day GitHub is asked for a newer version; one found earlier (also by the watchdog) is offered. */
