@@ -59,6 +59,30 @@ class DiagnosisTest {
     }
 
     @Test
+    fun `only VK answering is a strict white list, not no internet`() {
+        val calls = Resource(Group.VK, "calls.okcdn.ru", 443, null)
+        val myteam = Resource(Group.VK, "u.myteam.vmailru.net", 443, null)
+        val reality = Resource(Group.SERVER, "203.0.113.5", 443, null, anyCertificate = true)
+        val portOnly = Probe(ping = false, port = true, web = null)
+        // Servers, markers and foreign sites shut, one VK entry of two answers: try the bypass.
+        val vkOnly = mapOf(server to down, ya to down, google to down, calls to portOnly, myteam to down)
+        assertEquals(Verdict.WHITELIST, Diagnosis.verdict(vkOnly, gateway = true))
+        assertEquals(Verdict.WHITELIST, Diagnosis.verdict(vkOnly, gateway = null))
+        val result = Diagnosis.Result(Diagnosis.verdict(vkOnly, null), vkOnly, gateway = null)
+        assertTrue(result.bypassPossible)
+        // One marker and VK: strict as well (it was a weak white list without VK).
+        assertEquals(Verdict.WHITELIST, Diagnosis.verdict(mapOf(server to down, ya to up, google to down, calls to portOnly), null))
+        // A server answering on TCP only does not hide this picture either.
+        assertEquals(Verdict.WHITELIST, Diagnosis.verdict(mapOf(reality to portOnly, ya to down, google to down, calls to portOnly), null))
+        // A ping of a VK entry is not an answer: still no internet.
+        assertEquals(Verdict.NO_INTERNET, Diagnosis.verdict(mapOf(server to down, ya to down, google to down, calls to limited), gateway = true))
+        // The sign-in page and an open internet still come first.
+        assertEquals(Verdict.NO_INTERNET, Diagnosis.verdict(vkOnly, gateway = true, captive = true))
+        assertEquals(Verdict.SERVERS_BLOCKED, Diagnosis.verdict(mapOf(server to down, ya to up, google to up, calls to portOnly), null))
+        assertEquals(Verdict.SERVERS_REACHABLE, Diagnosis.verdict(mapOf(server to up, ya to up, google to down, calls to portOnly), null))
+    }
+
+    @Test
     fun `the summary counts each group`() {
         val result = Diagnosis.Result(Verdict.WHITELIST_WEAK, mapOf(server to limited, ya to up, google to down), gateway = null)
         assertEquals("servers 0/1 (limited 1), white list 1/1, foreign 0/1", result.summary())

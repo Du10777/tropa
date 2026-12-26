@@ -20,8 +20,10 @@ import java.util.Locale
  * - the network shows a Wi-Fi sign-in page → no internet yet (a white list is never seen there);
  * - a server is reachable → the tunnel itself fails: servers reachable, reconnecting;
  * - a foreign site or a control resource is reachable → the internet works, the servers are blocked;
- * - at least [STRICT_MARKERS] markers verified → white list; one marker (or a direct site only) → a
- *   weak white list: shown the same, never acted on;
+ * - at least [STRICT_MARKERS] markers verified → white list;
+ * - nothing foreign, but a VK call entry answers → white list too, even with no marker verified: the
+ *   bypass is worth a try, and "no internet" would not be true;
+ * - one marker (or a direct site only) → a weak white list: shown the same, never acted on;
  * - nothing → the gateway of the network decides: no answer = no network, an answer = no internet.
  *
  * A white list counts for the bypass only when a second diagnosis on the same network, at least
@@ -187,12 +189,16 @@ object Diagnosis {
         // not outweigh the strict white-list picture (nothing foreign, the markers verified). The
         // diagnosis runs only after the servers failed through their own protocol anyway.
         val serverData = probes.any { (resource, probe) -> resource.group == Group.SERVER && probe.reach == Reach.AVAILABLE && probe.web == true }
-        val strictWhitelist = !available(Group.FOREIGN) && !available(Group.CONTROL) && markers >= STRICT_MARKERS
+        val foreignShut = !available(Group.FOREIGN) && !available(Group.CONTROL)
+        // Only the VK call entries answer (the markers shut too): the same strict picture, the
+        // bypass goes exactly through them.
+        val vkOnly = foreignShut && probes.any { (resource, probe) -> resource.group == Group.VK && probe.port }
+        val strictWhitelist = foreignShut && (markers >= STRICT_MARKERS || vkOnly)
         return when {
             captive -> Verdict.NO_INTERNET
             available(Group.SERVER) && (serverData || !strictWhitelist) -> Verdict.SERVERS_REACHABLE
-            available(Group.FOREIGN) || available(Group.CONTROL) -> Verdict.SERVERS_BLOCKED
-            markers >= STRICT_MARKERS -> Verdict.WHITELIST
+            !foreignShut -> Verdict.SERVERS_BLOCKED
+            strictWhitelist -> Verdict.WHITELIST
             markers > 0 || available(Group.DIRECT) -> Verdict.WHITELIST_WEAK
             gateway == false -> Verdict.NO_NETWORK
             else -> Verdict.NO_INTERNET
