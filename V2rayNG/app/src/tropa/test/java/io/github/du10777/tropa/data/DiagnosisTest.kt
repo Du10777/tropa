@@ -76,6 +76,9 @@ class DiagnosisTest {
         assertEquals(Verdict.WHITELIST, Diagnosis.verdict(mapOf(reality to portOnly, ya to down, google to down, calls to portOnly), null))
         // A ping of a VK entry is not an answer: still no internet.
         assertEquals(Verdict.NO_INTERNET, Diagnosis.verdict(mapOf(server to down, ya to down, google to down, calls to limited), gateway = true))
+        // Sites opening their ports and failing the certificate: a sign-in page the system missed.
+        val badTls = Probe(ping = true, port = true, web = false)
+        assertEquals(Verdict.NO_INTERNET, Diagnosis.verdict(mapOf(server to down, ya to badTls, google to badTls, calls to portOnly), gateway = true))
         // The sign-in page and an open internet still come first.
         assertEquals(Verdict.NO_INTERNET, Diagnosis.verdict(vkOnly, gateway = true, captive = true))
         assertEquals(Verdict.SERVERS_BLOCKED, Diagnosis.verdict(mapOf(server to down, ya to up, google to up, calls to portOnly), null))

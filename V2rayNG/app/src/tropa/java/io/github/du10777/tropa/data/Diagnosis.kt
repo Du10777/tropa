@@ -22,7 +22,8 @@ import java.util.Locale
  * - a foreign site or a control resource is reachable → the internet works, the servers are blocked;
  * - at least [STRICT_MARKERS] markers verified → white list;
  * - nothing foreign, but a VK call entry answers → white list too, even with no marker verified: the
- *   bypass is worth a try, and "no internet" would not be true;
+ *   bypass is worth a try, and "no internet" would not be true (not when the sites open their ports
+ *   and fail the certificate: that is a sign-in page);
  * - one marker (or a direct site only) → a weak white list: shown the same, never acted on;
  * - nothing → the gateway of the network decides: no answer = no network, an answer = no internet.
  *
@@ -191,8 +192,12 @@ object Diagnosis {
         val serverData = probes.any { (resource, probe) -> resource.group == Group.SERVER && probe.reach == Reach.AVAILABLE && probe.web == true }
         val foreignShut = !available(Group.FOREIGN) && !available(Group.CONTROL)
         // Only the VK call entries answer (the markers shut too): the same strict picture, the
-        // bypass goes exactly through them.
-        val vkOnly = foreignShut && probes.any { (resource, probe) -> resource.group == Group.VK && probe.port }
+        // bypass goes exactly through them. Not when the sites open their ports and fail the checked
+        // certificate: a sign-in page the system missed opens every port, the VK ones too.
+        val portsOpenWebFails = probes.any { (resource, probe) ->
+            resource.group != Group.SERVER && resource.group != Group.VK && probe.port && probe.web == false
+        }
+        val vkOnly = foreignShut && !portsOpenWebFails && probes.any { (resource, probe) -> resource.group == Group.VK && probe.port }
         val strictWhitelist = foreignShut && (markers >= STRICT_MARKERS || vkOnly)
         return when {
             captive -> Verdict.NO_INTERNET

@@ -103,9 +103,12 @@ class DiagnosisMatrixTest {
 
     @Test
     fun `one marker or a direct site only is a weak white list`() {
-        assertEquals(Verdict.WHITELIST_WEAK, verdict(probes(markers = 1)))
-        assertEquals(Verdict.WHITELIST_WEAK, verdict(probes(direct = up)))
-        assertFalse(Diagnosis.Result(Verdict.WHITELIST_WEAK, probes(markers = 1), null).bypassPossible)
+        assertEquals(Verdict.WHITELIST_WEAK, verdict(probes(markers = 1, vk = down)))
+        assertEquals(Verdict.WHITELIST_WEAK, verdict(probes(direct = up, vk = down)))
+        assertFalse(Diagnosis.Result(Verdict.WHITELIST_WEAK, probes(markers = 1, vk = down), null).bypassPossible)
+        // With a VK entry answering it is the strict picture: worth the bypass.
+        assertEquals(Verdict.WHITELIST, verdict(probes(markers = 1)))
+        assertEquals(Verdict.WHITELIST, verdict(probes(direct = up)))
         assertTrue(Diagnosis.whitelist(Verdict.WHITELIST_WEAK))
     }
 
@@ -127,6 +130,14 @@ class DiagnosisMatrixTest {
     @Test
     fun `a reachable server wins over everything`() {
         assertEquals(Verdict.SERVERS_REACHABLE, verdict(probes(server = up, markers = 6)))
+    }
+
+    @Test
+    fun `only VK answering - no marker, nothing foreign - is a white list`() {
+        val p = probes()
+        assertEquals(Verdict.WHITELIST, verdict(p, gateway = true))
+        assertTrue(Diagnosis.Result(Verdict.WHITELIST, p, true).bypassPossible)
+        assertEquals(Verdict.NO_NETWORK, verdict(probes(vk = down), gateway = false))
     }
 
     @Test
