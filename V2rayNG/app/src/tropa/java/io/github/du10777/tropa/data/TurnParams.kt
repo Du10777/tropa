@@ -37,11 +37,20 @@ data class TurnParams(
 ) {
     fun toJson(): String = gson.toJson(this)
 
-    /** One line for the connection log: no addresses of the diagnosis, no keys (there are none here). */
-    fun describe(): String = buildString {
+    /**
+     * One line for the connection log: no addresses of the diagnosis, no keys (there are none here).
+     * [wlInUse]: the version of the list that really works (built-in or downloaded, TurnWhitelist), when
+     * it is known; the server's version is then added only when it differs (not taken or not yet downloaded).
+     */
+    fun describe(wlInUse: String? = null): String = buildString {
         append("mode ").append(mode).append(", conns ").append(conns)
         if (udp) append(", udp")
-        append(", white list ").append(wl ?: "built-in only")
+        if (wlInUse != null) {
+            append(", white list ").append(wlInUse)
+            if (wl != null && wl != wlInUse) append(" (server offers ").append(wl).append(")")
+        } else {
+            append(", white list ").append(wl ?: "built-in only")
+        }
         val extra = listOfNotNull(
             whitelistUrls?.let { "${it.size} white-list" }, foreignUrls?.let { "${it.size} foreign" }, controlUrls?.let { "${it.size} control" },
         )

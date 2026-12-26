@@ -87,6 +87,28 @@ class TurnParamsTest {
     }
 
     @Test
+    fun `a refresh takes a newer white list version and a new server of the header (stand 32e)`() {
+        // Under the old stored value (the version the pair check refused), the next download brings another
+        // version and another server: both must be stored, as in Connections.refresh -> saveServerTurn.
+        val stored = TurnParams.parse(kazan.replace("20261224-d0e5e4", "20261227-ffffff"))!!.toJson()
+        val (byVersion, versionChanged) = TurnParams.next(fetched = true, header = b64(kazan.replace("20261224-d0e5e4", "20261227-56da64")), stored = stored)
+        assertTrue(versionChanged)
+        assertEquals("20261227-56da64", TurnParams.fromJson(byVersion)!!.wl)
+        val (byServer, serverChanged) = TurnParams.next(fetched = true, header = kazan.replace("89.19.220.75", "89.19.220.76"), stored = stored)
+        assertTrue(serverChanged)
+        assertEquals("89.19.220.76:56020", TurnParams.fromJson(byServer)!!.server)
+    }
+
+    @Test
+    fun `the log line names the white list in use and the server's only when it differs (stand 32e)`() {
+        val offered = TurnParams.parse(kazan.replace("20261224-d0e5e4", "20261227-ffffff"))!!
+        assertTrue(offered.describe("20261224-d0e5e4").contains("white list 20261224-d0e5e4 (server offers 20261227-ffffff)"))
+        val same = TurnParams.parse(kazan)!!
+        assertTrue(same.describe("20261224-d0e5e4").endsWith("white list 20261224-d0e5e4"))
+        assertTrue(same.describe().contains("white list 20261224-d0e5e4"))
+    }
+
+    @Test
     fun `the log line carries no addresses`() {
         val line = TurnParams.parse(b64(kazan))!!.describe()
         assertFalse("89.19.220.75" in line)

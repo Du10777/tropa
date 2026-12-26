@@ -125,7 +125,9 @@ object TurnBypass {
         if (error != null && (status().errorKind == "port" || !udpFree(port()))) {
             error = start(params, newPort())
         }
-        log("start", error == null, error?.let { "the VK TURN wrapper did not start: $it" } ?: "VK TURN wrapper starts (${params.describe()})")
+        // The list that works (built-in or downloaded), not the one the server offers (stand 32e).
+        val inUse = runCatching { TurnWhitelist.currentVersion() }.getOrNull()
+        log("start", error == null, error?.let { "the VK TURN wrapper did not start: $it" } ?: "VK TURN wrapper starts (${params.describe(inUse)})")
         return error
     }
 
