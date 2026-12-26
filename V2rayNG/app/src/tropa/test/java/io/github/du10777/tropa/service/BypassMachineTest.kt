@@ -94,6 +94,17 @@ class BypassMachineTest {
     }
 
     @Test
+    fun `silent VK under a white list is named on the screen only where the bypass would apply (stand 32e)`() {
+        assertEquals("network", m.refusal(vkSilent = true))
+        assertNull(m.refusal(vkSilent = false))
+        port.enabled = false
+        assertNull(m.refusal(vkSilent = true))
+        port.enabled = true
+        port.params = null
+        assertNull(m.refusal(vkSilent = true))
+    }
+
+    @Test
     fun `entry starts the wrapper, up after the tunnel check`() {
         assertTrue(m.enter("wifi:home") is BypassMachine.Outcome.Stay)
         assertEquals(BypassMachine.Phase.STARTING, m.phase)

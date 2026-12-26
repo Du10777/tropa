@@ -121,7 +121,10 @@ data class WatchState(
     val economy: Boolean = false,
     /** A metered Wi-Fi the person has not answered about (its key): the main screen asks whether it is limited. */
     val wifiAsk: String? = null,
-    /** The wrapper's error kind in BYPASS_FAILED / BYPASS_CAPTCHA: captcha | network | quota | server | link | port. */
+    /**
+     * The wrapper's error kind in BYPASS_FAILED / BYPASS_CAPTCHA: captcha | network | quota | server | link | port;
+     * in NO_SERVER under a strict white list `network` when the bypass did not start because VK is silent.
+     */
     val bypassError: String? = null,
     /** When the bypass tries again by itself (BYPASS_FAILED, BYPASS_CAPTCHA), 0 = not planned. */
     val bypassRetryAt: Long = 0L,

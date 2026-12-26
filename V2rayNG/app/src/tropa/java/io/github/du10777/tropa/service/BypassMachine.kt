@@ -117,6 +117,14 @@ class BypassMachine(
     fun shouldEnter(bypassPossible: Boolean, confirmed: Boolean): Boolean =
         !active && bypassPossible && confirmed && port.enabled() && port.params() != null
 
+    /**
+     * Why the bypass does not even start, for the screen (design §4: the white-list look with the reason):
+     * the error kind `network` ("VK недоступен") when the VK entries are silent under a strict white list
+     * and the bypass would otherwise apply (the switch on, the server's Tropa-Turn); null otherwise.
+     */
+    fun refusal(vkSilent: Boolean): String? =
+        ERROR_NETWORK.takeIf { !active && vkSilent && port.enabled() && port.params() != null }
+
     /** All usual servers died again soon after a return: back to the bypass without a new diagnosis. */
     fun quickReentryDue(): Boolean =
         !active && returnedAt > 0 && now() - returnedAt < FLAP_WINDOW_MS && port.enabled() && port.params() != null
@@ -426,6 +434,8 @@ class BypassMachine(
     }
 
     companion object {
+        /** The wrapper's error kind for VK unreachable (the screen says "VK недоступен"). */
+        const val ERROR_NETWORK = "network"
         const val STARTING_POLL_MS = 3_000L
         const val BOOTSTRAP_MS = 120_000L
         const val HOLD_MS = 30_000L

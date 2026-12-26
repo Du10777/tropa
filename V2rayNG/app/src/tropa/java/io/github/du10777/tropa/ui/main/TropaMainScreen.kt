@@ -445,7 +445,12 @@ private fun StatusBlock(state: MainUiState, onCaptcha: () -> Unit = {}, onClick:
                     else -> R.string.tropa_status_no_server to R.string.tropa_status_no_server_hint
                 }
                 title = stringResource(titleRes)
-                hint = stringResource(hintRes, watch.attempt, wait)
+                // The bypass did not start (VK silent): the white-list title with the reason, as in BYPASS_FAILED (design §4).
+                hint = if (watch.bypassError != null && titleRes == R.string.tropa_status_whitelist) {
+                    stringResource(R.string.tropa_status_bypass_failed_hint, bypassReason(watch.bypassError), wait)
+                } else {
+                    stringResource(hintRes, watch.attempt, wait)
+                }
             }
 
             WatchPhase.NO_INTERNET -> {

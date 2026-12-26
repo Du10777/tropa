@@ -1998,7 +1998,12 @@ object TropaWatchdog : CaptchaIpc.Target {
                     roamingMcc = roamingMcc.takeIf { phase == WatchPhase.ROAMING },
                     economy = economy,
                     wifiAsk = wifiAsk,
-                    bypassError = bypass.lastError.takeIf { phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA },
+                    bypassError = if (phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA) {
+                        bypass.lastError
+                    } else {
+                        // A white list with silent VK: the bypass does not start, the screen names why (design §4).
+                        diagnosis?.takeIf { phase == WatchPhase.NO_SERVER }?.let { bypass.refusal(it.vkSilent) }
+                    },
                     captcha = if (phase == WatchPhase.BYPASS_CAPTCHA) TurnBypass.status().captcha?.let { CaptchaPrompt(it.kind, it.target, it.id) } else null,
                     bypassRetryAt = bypass.retryAt.takeIf { phase == WatchPhase.BYPASS_FAILED || phase == WatchPhase.BYPASS_CAPTCHA } ?: 0L,
                     trafficBaseRx = trafficBaseRx,

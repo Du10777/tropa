@@ -92,6 +92,9 @@ object Diagnosis {
         /** A strict white list where the VK entries answer: the bypass could start (after a confirmation). */
         val bypassPossible: Boolean get() = verdict == Verdict.WHITELIST && vkReachable == true
 
+        /** A strict white list where no VK entry answers: the bypass cannot start ("VK silent" in the log). */
+        val vkSilent: Boolean get() = verdict == Verdict.WHITELIST && vkReachable == false
+
         /** "servers 0/1, white list 2/6, foreign 0/8, vk 2/2, gateway answers" for the log (no addresses). */
         fun summary(): String = buildList {
             if (captive) add("sign-in page")
